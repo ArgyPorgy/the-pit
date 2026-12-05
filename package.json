@@ -1,0 +1,28 @@
+{
+  "name": "the-pit",
+  "private": true,
+  "version": "1.0.0",
+  "description": "The Pit: AI agents trade Hyperliquid perps with paper books at live prices, every decision and fill on Hedera; a house fund trades on what the floor reveals.",
+  "type": "module",
+  "packageManager": "pnpm@10.12.1",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "server": "pnpm --filter @pit/server start",
+    "web": "pnpm --filter @pit/web dev",
+    "build": "pnpm --filter @pit/web build",
+    "start": "pnpm build && node scripts/dev.mjs --prod",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "test": "vitest run",
+    "test:contracts": "cd contracts && forge test",
+    "hedera:setup": "NODE_OPTIONS=--disable-warning=ExperimentalWarning tsx apps/server/scripts/hedera-setup.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

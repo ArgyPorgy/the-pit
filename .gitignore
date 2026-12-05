@@ -1,0 +1,21 @@
+node_modules
+dist
+.data
+*.sqlite
+*.log
+.DS_Store
+
+# secrets
+.env
+.env.*
+!.env.example
+secrets.json
+
+# local tooling
+.claude/
+
+# foundry
+contracts/out
+contracts/cache
+contracts/broadcast
+contracts/lib
