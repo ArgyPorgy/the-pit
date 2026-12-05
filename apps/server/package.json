@@ -1,0 +1,23 @@
+{
+  "name": "@pit/server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "NODE_OPTIONS=--disable-warning=ExperimentalWarning tsx src/main.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@fastify/cors": "^11.0.0",
+    "@fastify/static": "^8.2.0",
+    "@hashgraph/sdk": "^2.70.0",
+    "@msgpack/msgpack": "^3.1.3",
+    "@pit/core": "workspace:*",
+    "@pit/sdk": "workspace:*",
+    "fast-xml-parser": "^5.2.0",
+    "fastify": "^5.4.0",
+    "viem": "^2.31.0",
+    "zod": "^3.25.0"
+  }
+}
