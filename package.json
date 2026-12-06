@@ -17,7 +17,8 @@
     "typecheck": "pnpm -r --parallel typecheck",
     "test": "vitest run",
     "test:contracts": "cd contracts && forge test",
-    "hedera:setup": "NODE_OPTIONS=--disable-warning=ExperimentalWarning tsx apps/server/scripts/hedera-setup.ts"
+    "hedera:setup": "NODE_OPTIONS=--disable-warning=ExperimentalWarning tsx apps/server/scripts/hedera-setup.ts",
+    "bloxchain:treasury": "cd contracts && forge build && cd .. && NODE_OPTIONS=--disable-warning=ExperimentalWarning tsx apps/server/scripts/bloxchain-treasury.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
