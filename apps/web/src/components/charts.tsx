@@ -93,10 +93,14 @@ export function CandleChart({ coin, fills = [], height = 380, defaultInterval = 
 
   useEffect(() => {
     let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     setErr(null);
-    api<{ candles: Candle[] }>(`/v1/markets/${coin}/candles?interval=${iv}&limit=400`)
+    // If Hyperliquid is briefly refusing the server, keep trying (5 s, 10 s, 20 s, then every 30 s).
+    const load = (attempt: number) =>
+      api<{ candles: Candle[] }>(`/v1/markets/${coin}/candles?interval=${iv}&limit=400`)
       .then(({ candles: rows }) => {
         if (cancelled || !candles.current) return;
+        setErr(null);
         const data = rows.map((k) => ({ time: (k.t / 1000) as UTCTimestamp, open: k.o, high: k.h, low: k.l, close: k.c }));
         candles.current.setData(data);
         volume.current?.setData(rows.map((k) => ({ time: (k.t / 1000) as UTCTimestamp, value: k.v, color: k.c >= k.o ? 'rgba(83,197,86,0.25)' : 'rgba(235,98,99,0.25)' })));
@@ -106,9 +110,15 @@ export function CandleChart({ coin, fills = [], height = 380, defaultInterval = 
         candles.current.applyOptions({ priceFormat: { type: 'price', precision, minMove: 1 / 10 ** precision } });
         chart.current?.timeScale().fitContent();
       })
-      .catch((e: Error) => !cancelled && setErr(e.message));
+      .catch((e: Error) => {
+        if (cancelled) return;
+        setErr(e.message);
+        retry = setTimeout(() => load(attempt + 1), Math.min(30_000, 5_000 * 2 ** attempt));
+      });
+    load(0);
     return () => {
       cancelled = true;
+      clearTimeout(retry);
     };
   }, [coin, iv, height]);
 
@@ -148,7 +158,7 @@ export function CandleChart({ coin, fills = [], height = 380, defaultInterval = 
         </span>
         <Seg label="Interval" value={iv} onChange={setIv} options={INTERVALS.map((i) => ({ value: i.value, label: i.label }))} />
       </div>
-      {err && <div className="callout bad" style={{ margin: '0 16px 8px' }}>Could not load candles: {err}</div>}
+      {err && <div className="callout warn" style={{ margin: '0 16px 8px' }}>Candles aren’t loading yet: {err} Retrying automatically.</div>}
       <div ref={host} style={{ height }} />
     </div>
   );
