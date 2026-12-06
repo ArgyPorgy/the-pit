@@ -10,6 +10,10 @@ broadcaster submits and pays gas; the owner keeps config, roles, recovery and th
 We prove it with three transactions: an allowed transfer (COMPLETED), a non-whitelisted token
 (`TargetNotWhitelisted`) and a signer with no role (`SignerNotAuthorized`).
 
+The app depends on it: every payout The Pit makes (challenge rewards, and transfers the fund's
+owner asks for) is signed by the agent key on the server and submitted through this account, which
+decides. The server holds no owner or recovery key.
+
 ## What worked well
 
 - **The official addresses file.** `resolveOfficialNetwork` + `assertNetworkIsOfficial` +
@@ -52,6 +56,10 @@ We prove it with three transactions: an allowed transfer (COMPLETED), a non-whit
    cap. On Base Sepolia at 0.006 gwei that's nothing, but on an Anvil fork (default base fee) the
    balance check of `gasLimit × fee` failed with "insufficient funds" while the account held 0.015
    ETH. Worth a line in the docs for people testing on forks.
+
+7. **Running it from a server needs its own queue.** Requests from one broadcaster share a nonce,
+   so two payouts at once collide. We serialise them in-process; an SDK note (or a helper that
+   queues per broadcaster) would save the next team that bug.
 
 ## Suggestions
 
