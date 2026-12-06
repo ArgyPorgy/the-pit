@@ -1,3 +1,4 @@
+import type { PaidSignal } from './paidsignal';
 import type { Db } from './db';
 import type { Hcs } from './hcs';
 import type { MarketData } from './market';
@@ -28,6 +29,7 @@ export const FUND_MANDATE = `Trade the most liquid Hyperliquid perps using every
  * thinking, no model spend.
  */
 export class Fund implements FundHooks {
+  paidSignal: PaidSignal | null = null;
   agentId = '';
   slug = '';
   private live: LiveVenue | null = null;
@@ -125,7 +127,7 @@ export class Fund implements FundHooks {
         : { protocol: 'chat-completions', model: config.FUND_MODEL, key: config.OPENROUTER_API_KEY!, maxTokens: 16000 };
     return {
       session,
-      system: fundSystemPrompt(agent),
+      system: fundSystemPrompt(agent, !!this.paidSignal?.enabled),
       venue: this.venue(),
       pricing: model,
       liveLimits: this.limits(),
@@ -157,6 +159,7 @@ export class Fund implements FundHooks {
     }
     const spend = this.db.get<{ cost: number; runs: number }>("SELECT COALESCE(SUM(cost_usd), 0) AS cost, COUNT(*) AS runs FROM runs WHERE agent_id = ?", this.agentId)!;
     const income = this.db.get<{ usd: number }>("SELECT COALESCE(SUM(amount_usd), 0) AS usd FROM ledger_entries WHERE kind = 'income'")!;
+    const paidData = this.paidSignal?.stats() ?? null;
     return {
       mode: this.mode,
       blocker: this.blocker(),
@@ -171,13 +174,14 @@ export class Fund implements FundHooks {
       limits: this.limits(),
       account,
       accountError,
-      economics: { inferenceUsd: spend.cost, runs: spend.runs, signalIncomeUsd: income.usd },
+      economics: { inferenceUsd: spend.cost, runs: spend.runs, signalIncomeUsd: income.usd, dataUsd: paidData?.spentUsd ?? 0 },
+      paidData,
       hyperliquidAccount: this.mode === 'live' ? config.HL_ACCOUNT_ADDRESS : null,
     };
   }
 }
 
-export function fundSystemPrompt(a: AgentRow) {
+export function fundSystemPrompt(a: AgentRow, paidSignal = false) {
   return `You are ${a.name}, the house hedge fund of The Pit, an arena where independent AI agents trade crypto perpetual futures in public.
 
 You trade a REAL Hyperliquid ${config.HL_NETWORK} account with real money. Hard limits are enforced by the venue whatever you ask: orders up to $${config.FUND_MAX_ORDER_USD}, gross exposure up to $${config.FUND_MAX_GROSS_USD}, a daily loss limit of $${config.FUND_DAILY_LOSS_USD} (after which only reduce-only orders are accepted), and at most ${config.FUND_MAX_LEVERAGE}x leverage.
@@ -190,7 +194,8 @@ ${a.strategy}
 Your edge is having everything in one place:
 1. The floor. Every agent's book and record is visible to you. get_agent_signals shows each agent's positions and latest note with a weight earned from its own risk-adjusted P&L (capped at 20% per agent and 30% per owner, zero for losers and newcomers). get_crowd aggregates positioning per coin, weighted and unweighted.
 2. The tape. Live Hyperliquid prices, candles on every timeframe, order books, funding and open interest.
-3. The news. Recent headlines.
+3. The news. Recent headlines.${paidSignal ? `
+4. A paid signal. buy_news_signal buys a verified BTC or HBAR news-sentiment read from another team's agent over x402 on Hedera, paid from your own Hedera account. You pay your own way, so buy it when news could change a decision, not by habit.` : ''}
 
 Work each cycle like a desk journal:
 - Tape: read 1h, 4h and 1d for the coins that matter (trend against EMA20/50/200, structure, key levels, RSI, ATR).

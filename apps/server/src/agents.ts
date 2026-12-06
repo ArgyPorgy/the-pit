@@ -1,3 +1,4 @@
+import type { PaidSignal } from './paidsignal';
 import { canonicalJson } from '@pit/core';
 import type { Db } from './db';
 import type { Hcs } from './hcs';
@@ -82,6 +83,7 @@ export class Agents {
   private stopLoop: (() => void) | null = null;
   private stops: (() => void)[] = [];
   fund: FundHooks | null = null;
+  paidSignal: PaidSignal | null = null;
 
   constructor(
     private db: Db,
@@ -528,7 +530,7 @@ export class Agents {
 
     try {
       profile = await this.profile(a);
-      const ctx: ToolContext = { agent: a, markets, runId, venue: profile.venue, market: this.market, news: this.news, weights: this.weights, db: this.db, liveLimits: profile.liveLimits };
+      const ctx: ToolContext = { agent: a, markets, runId, venue: profile.venue, market: this.market, news: this.news, weights: this.weights, db: this.db, liveLimits: profile.liveLimits, paidSignal: a.kind === 'fund' ? this.paidSignal : null };
       const chat =
         trigger === 'chat'
           ? this.db.all<{ role: string; content: string }>('SELECT role, content FROM (SELECT role, content, ts FROM chat_messages WHERE agent_id = ? ORDER BY ts DESC LIMIT 12) ORDER BY ts', a.id)

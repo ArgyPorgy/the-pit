@@ -11,6 +11,7 @@ import { Fund } from './fund';
 import { Auth } from './auth';
 import { EnsGateway } from './ens';
 import { Payments } from './payments';
+import { PaidSignal } from './paidsignal';
 import { Challenges } from './challenge';
 import { Treasury } from './treasury';
 import { buildApi } from './api';
@@ -64,6 +65,9 @@ async function main() {
     payments.bootstrap();
     await payments.init();
   }
+  const paidSignal = new PaidSignal(db, hcs, payments);
+  agents.paidSignal = paidSignal;
+  fund.paidSignal = paidSignal;
 
   paper.start();
   agents.start();
@@ -90,6 +94,7 @@ async function main() {
   if (storage.warning) log.warn(storage.warning);
   else log.info(`data in ${storage.dataDir}${storage.persistent ? ' (persistent disk)' : ''}`);
   log.info(`Bloxchain treasury ${treasury.enabled ? `on Base Sepolia at ${treasury.info()!.account.address}; payouts ${treasury.canPay ? 'live' : `off (${treasury.problem})`}` : 'not deployed (run pnpm bloxchain:treasury)'}`);
+  log.info(`paid input for the fund: ${paidSignal.enabled ? config.FUND_SIGNAL_URL : `off (${paidSignal.blocker})`}`);
   log.info(`x402 signal ${payments ? `on ${config.payments.network} at $${config.SIGNAL_PRICE_USD}` : 'off'}; ENS ${ens.enabled ? `*.${config.ENS_PARENT_NAME} (signer ${ens.signerAddress})` : 'off'}`);
 
   let closing = false;
