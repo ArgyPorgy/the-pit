@@ -12,6 +12,7 @@ import { Auth } from './auth';
 import { EnsGateway } from './ens';
 import { Payments } from './payments';
 import { Challenges } from './challenge';
+import { Treasury } from './treasury';
 import { buildApi } from './api';
 import { every, logger, now, setLogLevel } from './util';
 
@@ -52,6 +53,7 @@ async function main() {
   const house = new HouseKey();
   const agents = new Agents(db, market, paper, news, weights, hcs, catalog, house);
   const challenges = new Challenges(db, paper, market, hcs);
+  const treasury = new Treasury();
   const fund = new Fund(db, market, paper, hcs, catalog, weights);
   fund.ensure(agents);
   const auth = new Auth(db);
@@ -72,10 +74,11 @@ async function main() {
     every('fund-live', 60_000, () => fund.refreshLive(), { immediate: true }),
     every('oi-history', 5 * 60_000, saveOi),
     challenges.start(),
+    ...(treasury.enabled ? [every('treasury', 120_000, () => treasury.refresh(), { immediate: true })] : []),
     ...(config.NEWS_ENABLED ? [every('news', 5 * 60_000, () => news.refresh(), { immediate: true, jitterMs: 20_000 })] : []),
   ];
 
-  const app = await buildApi({ db, market, paper, agents, fund, weights, hcs, catalog, auth, ens, payments, news, startedAt });
+  const app = await buildApi({ db, market, paper, agents, fund, weights, hcs, catalog, auth, ens, payments, news, treasury, startedAt });
   await app.listen({ port: config.PORT, host: config.HOST });
 
   log.info(`The Pit is live on ${config.publicUrl}`);
@@ -85,6 +88,7 @@ async function main() {
   const storage = storageInfo();
   if (storage.warning) log.warn(storage.warning);
   else log.info(`data in ${storage.dataDir}${storage.persistent ? ' (persistent disk)' : ''}`);
+  log.info(`Bloxchain treasury ${treasury.enabled ? `on Base Sepolia at ${treasury.info()!.account.address}` : 'not deployed (run pnpm bloxchain:treasury)'}`);
   log.info(`x402 signal ${payments ? `on ${config.payments.network} at $${config.SIGNAL_PRICE_USD}` : 'off'}; ENS ${ens.enabled ? `*.${config.ENS_PARENT_NAME} (signer ${ens.signerAddress})` : 'off'}`);
 
   let closing = false;

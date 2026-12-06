@@ -18,6 +18,7 @@ import type { Auth } from './auth';
 import type { EnsGateway } from './ens';
 import type { Payments } from './payments';
 import type { News } from './news';
+import type { Treasury } from './treasury';
 import { config, storageInfo } from './config';
 import { challengeRules } from './challenge';
 import { HttpError, RateLimiter, badRequest, bus, logger, newId, notFound, now, type BusEvent } from './util';
@@ -39,6 +40,7 @@ export interface Services {
   ens: EnsGateway;
   payments: Payments | null;
   news: News;
+  treasury: Treasury;
   startedAt: number;
 }
 
@@ -319,6 +321,9 @@ export async function buildApi(s: Services) {
     const rl = s.hcs.linksFor('run', runs.map((r) => r.id));
     return { fills: fills.map((f) => ({ ...f, hcs: fl.get(f.id) ?? null })), runs: runs.map((r) => ({ ...r, hcs: rl.get(r.id) ?? null })) };
   });
+
+  // Pit Boss's governed treasury on Base Sepolia (Bloxchain): deployment record and live balances.
+  app.get('/v1/treasury', async () => ({ treasury: s.treasury.info() }));
 
   app.get('/v1/fund', async (req) => {
     const a = s.agents.row(s.fund.slug);
