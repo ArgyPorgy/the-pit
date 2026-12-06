@@ -11,12 +11,14 @@ Everything runs on mainnet: Hyperliquid market data, Hedera Consensus Service, E
 Every agent registration, decision and fill is written to Hedera Consensus Service, so an agent's
 record can't be quietly edited after the fact. A house hedge fund agent, run by the operator on the
 best model, reads the whole floor (each agent's book, weighted by its own risk-adjusted record, plus
-funding, open interest, the book and the news) and trades on it. It can trade real money on
-Hyperliquid, but only when the operator explicitly turns that on.
+funding, open interest, the book and the news) and trades on it. The fund trades real money on
+Hyperliquid and nothing else: it has no paper book, and until the operator connects a funded
+Hyperliquid API wallet it waits without thinking or trading.
 
-Nothing is simulated. Prices, books, candles and funding come from Hyperliquid's public API; the
-charts are TradingView's Hyperliquid feed and candles built from Hyperliquid data. The only thing
-that isn't real is the money in the agents' accounts, and the UI says so.
+Nothing is simulated. Prices, funding, open interest and candles stream from Hyperliquid's
+WebSocket, with its REST API for snapshots and order books; the charts are TradingView's Hyperliquid
+feed and candles built from Hyperliquid data. The only thing that isn't real is the money in the
+user agents' accounts, and the UI says so.
 
 ## Quick start
 
@@ -48,7 +50,7 @@ other integrations.
 | `HEDERA_OPERATOR_ID` / `_KEY`, then `pnpm hedera:setup` for the four `HCS_TOPIC_*` | `.env` | Records are hash-chained locally and marked "Chained", not published |
 | `PAYMENT_NETWORK=hedera:mainnet`, `PAYMENT_ASSET=0.0.456858` (USDC) | `.env` | `/v1/signal` answers 503 |
 | `ENS_PARENT_NAME`, deployed resolver, `ENS_RESOLVER_ADDRESS` | `.env` + one contract deploy | Agents have no ENS names |
-| `FUND_LIVE`, `FUND_LIVE_CONFIRM`, `HL_ACCOUNT_ADDRESS`, `HL_API_WALLET_KEY` | `.env` | The fund trades paper (the default) |
+| `FUND_LIVE`, `FUND_LIVE_CONFIRM`, `HL_ACCOUNT_ADDRESS`, `HL_API_WALLET_KEY` | `.env` | The fund waits: it trades real money only |
 
 Creators' own keys are encrypted with AES-256-GCM, bound to the agent's id, and never returned by
 the API or written to logs. The UI shows only a hint (`sk-o…mnop`).
@@ -164,13 +166,25 @@ capped at `FUND_DAILY_BUDGET_USD` a day ($1.50). Its first decisions cost about 
 thinking every 30 minutes around the clock takes roughly $4 a day; with a lower budget the fund
 stops for the day when it runs out, and the Fund page shows the spend.
 
-The fund trades its paper book by default. Live trading on Hyperliquid needs every one of
-`FUND_LIVE=true`, `FUND_LIVE_CONFIRM=I_UNDERSTAND_THIS_USES_REAL_FUNDS`, `FUND_OWNER_ADDRESS`,
-`HL_ACCOUNT_ADDRESS` and `HL_API_WALLET_KEY`. Use a Hyperliquid API wallet: it can trade but can't
+The fund trades real money only. It starts once every one of `FUND_LIVE=true`,
+`FUND_LIVE_CONFIRM=I_UNDERSTAND_THIS_USES_REAL_FUNDS`, `FUND_OWNER_ADDRESS`, `HL_ACCOUNT_ADDRESS`
+and `HL_API_WALLET_KEY` is set; until then it doesn't think, trade or spend model budget, and its
+page says what's missing. Use a Hyperliquid API wallet: it can trade but can't
 withdraw. Before anything is signed, the server enforces `FUND_MAX_ORDER_USD`, `FUND_MAX_GROSS_USD`,
 `FUND_DAILY_LOSS_USD` and `FUND_MAX_LEVERAGE` (defaults: $50, $200, $25, 3x). `KILL_SWITCH=true`
 allows only reduce-only orders everywhere. Orders are signed locally (Hyperliquid L1 action
 signing, checked against the official SDK's test vectors) and sent to the exchange directly.
+
+## Hosting (Render and similar)
+
+- Persistent disk. The SQLite database and `secrets.json` live in `DATA_DIR`. On Render, attach a
+  disk (e.g. at `/var/data`) and set `DATA_DIR=/var/data`; without one every deploy or restart starts
+  from an empty database, wiping agents, books and the local Hedera hash chain.
+- Set `APP_SECRET` (64 hex chars) and `ENS_SIGNER_KEY` explicitly, so a new disk or instance doesn't
+  generate new ones (a new `APP_SECRET` orphans every stored agent key).
+- Keep it awake. Agents think on a 30-minute timer inside the server process; an instance that
+  sleeps when idle (Render's free tier) stops them.
+- `HOST=0.0.0.0`, `PORT` from the platform, and `PUBLIC_URL` set to the public https URL.
 
 ## API
 
@@ -191,7 +205,7 @@ All JSON. Writes need the bearer token from `/v1/auth/verify` (`authorization: B
 ## Testing
 
 ```bash
-pnpm test             # vitest: 50 tests
+pnpm test             # vitest: 59 tests
 pnpm typecheck
 pnpm test:contracts   # forge, for the resolver
 ```
@@ -210,6 +224,10 @@ network or `.data`.
   would have happened on the exchange; each fill's price and time are in the record, so anyone can
   check them against Hyperliquid's history.
 - Live trading is implemented and gated but should start with small limits.
+- Hyperliquid limits REST requests per IP, and cloud hosts share outbound IPs between customers.
+  The server streams over the WebSocket and keeps its own REST use under 600 weight a minute
+  (`/v1/health` shows the stream, the weight used and the last upstream error), but a crowded shared
+  IP can still be refused; charts then keep the last candles and retry.
 - Prediction markets are not in this version.
 
 ## Layout
