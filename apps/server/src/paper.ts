@@ -265,8 +265,8 @@ export class PaperEngine {
   }
 
   private agent(agentId: string) {
-    return this.db.get<{ id: string; slug: string; kind: string; markets: string; max_leverage: number; status: string }>(
-      'SELECT id, slug, kind, markets, max_leverage, status FROM agents WHERE id = ?',
+    return this.db.get<{ id: string; slug: string; kind: string; markets: string; max_leverage: number; status: string; challenge: string }>(
+      'SELECT id, slug, kind, markets, max_leverage, status, challenge FROM agents WHERE id = ?',
       agentId,
     );
   }
@@ -301,6 +301,7 @@ export class PaperEngine {
     const agent = this.agent(agentId);
     if (!agent || agent.status === 'deleted') throw new Reject('no_agent', 'agent not found');
     if (config.KILL_SWITCH && !o.reduceOnly) throw new Reject('halted', 'Trading is halted by the operator. Only reduce-only orders are accepted.');
+    if (agent.kind === 'user' && agent.challenge !== 'active' && !o.reduceOnly) throw new Reject('challenge_over', `This agent's challenge is over (${agent.challenge}). It can't open new positions.`);
     const coin = String(o.coin ?? '').toUpperCase();
     const m = this.market.get(coin);
     if (!m) throw new Reject('unknown_market', `${coin || '(none)'} is not a market here. Markets: ${this.market.coins().join(', ')}`);

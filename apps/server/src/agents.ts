@@ -12,6 +12,7 @@ import { keyHint, openSecret, sealSecret, sha256 } from './crypto';
 import { config } from './config';
 import { HttpError, badRequest, bus, conflict, every, logger, newId, notFound, now, utcDayKey } from './util';
 import { sig } from './indicators';
+import { challengeView } from './challenge';
 
 const log = logger('agents');
 
@@ -262,10 +263,11 @@ export class Agents {
       }
       if (markets) set('markets', JSON.stringify(markets));
       if (p.maxLeverage !== undefined) set('max_leverage', p.maxLeverage);
+      if (p.status === 'running' && a.challenge !== 'active') throw conflict('challenge_over', `This agent's challenge is over (${a.challenge}). Create a new agent to take it again.`);
       if (p.status === 'paused') {
         set('status', 'paused');
         set('status_note', 'paused by owner');
-      } else if (p.status === 'running' || ((keyChanged || p.model) && (a.status === 'error' || (a.status === 'paused' && /credit|key/i.test(a.status_note ?? ''))))) {
+      } else if (a.challenge === 'active' && (p.status === 'running' || ((keyChanged || p.model) && (a.status === 'error' || (a.status === 'paused' && /credit|key/i.test(a.status_note ?? '')))))) {
         set('status', 'running');
         set('status_note', null);
         set('fail_count', 0);
@@ -335,6 +337,7 @@ export class Agents {
     const a = this.owned(owner, idOrSlug);
     const waiting = a.kind === 'fund' ? this.fund?.blocker?.() : null;
     if (waiting) throw conflict('fund_waiting', `Not yet: ${waiting}.`);
+    if (a.kind === 'user' && a.challenge !== 'active') throw conflict('challenge_over', `This agent's challenge is over (${a.challenge}).`);
     if (a.status !== 'running') throw conflict('not_running', 'Resume the agent first.');
     if (this.running.has(a.id)) throw conflict('busy', 'The agent is already thinking.');
     const blocked = this.budgetBlocker(a);
@@ -660,6 +663,8 @@ export class Agents {
       keyHint: owner ? a.key_hint : null,
       keySource: this.keySource(a),
       ens: config.ENS_PARENT_NAME ? `${a.slug}.${config.ENS_PARENT_NAME}` : null,
+      challenge: a.kind === 'user' ? challengeView(a, this.paper.account(a.id)?.startEquity ?? config.AGENT_START_EQUITY) : null,
+      entryPayment: a.entry_payment,
     };
   }
 

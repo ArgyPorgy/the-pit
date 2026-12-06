@@ -83,6 +83,7 @@ interface AgentLite {
   created_at: number;
   interval_min: number;
   markets: string;
+  challenge: 'active' | 'passed' | 'failed';
 }
 
 export class Weights {
@@ -96,7 +97,7 @@ export class Weights {
   ) {}
 
   private computeBoard() {
-    const agents = this.db.all<AgentLite>("SELECT id, slug, name, kind, owner_address, model, status, status_note, last_run_at, next_run_at, created_at, interval_min, markets FROM agents WHERE status != 'deleted'");
+    const agents = this.db.all<AgentLite>("SELECT id, slug, name, kind, owner_address, model, status, status_note, last_run_at, next_run_at, created_at, interval_min, markets, challenge FROM agents WHERE status != 'deleted'");
     const weights = new Map(this.db.all<{ agent_id: string; weight: number; score: number }>('SELECT agent_id, weight, score FROM weights').map((w) => [w.agent_id, w]));
     return agents
       .map((a) => {
@@ -111,6 +112,7 @@ export class Weights {
           model: a.model,
           status: a.status,
           statusNote: a.status_note,
+          challenge: a.kind === 'user' ? a.challenge : null,
           markets: JSON.parse(a.markets) as string[],
           intervalMin: a.interval_min,
           equity: acct?.equity ?? 0,
