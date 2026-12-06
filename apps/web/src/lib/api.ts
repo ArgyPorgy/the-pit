@@ -1,3 +1,4 @@
+import type { PaymentRequired } from './hederaPay';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 export class ApiError extends Error {
@@ -7,6 +8,13 @@ export class ApiError extends Error {
     message: string,
   ) {
     super(message);
+  }
+}
+
+/** HTTP 402 from an x402 resource: `required` holds what to pay. */
+export class PaymentRequiredError extends ApiError {
+  constructor(readonly required: PaymentRequired) {
+    super(402, 'payment_required', required.error ?? 'Payment required.');
   }
 }
 
@@ -64,6 +72,7 @@ export async function api<T>(path: string, init: RequestInit & { timeoutMs?: num
     body = null;
   }
   if (res.status === 401 && current && body?.error?.code === 'sign_in_required') session.set(null);
+  if (res.status === 402 && Array.isArray(body?.accepts)) throw new PaymentRequiredError(body as PaymentRequired);
   if (!res.ok) throw new ApiError(res.status, body?.error?.code ?? 'http_error', body?.error?.message ?? `HTTP ${res.status}`);
   return body as T;
 }

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { api, ApiError, useResource, useSession } from '../lib/api';
+import { api, ApiError, PaymentRequiredError, useResource, useSession } from '../lib/api';
+import { ACCOUNT_RE, payerStore, signHederaPayment, type HederaPayer } from '../lib/hederaPay';
+import { EntryFee } from '../components/EntryFee';
 import { usd } from '../lib/format';
 import { navigate } from '../lib/router';
 import type { AgentView, AppConfig, ModelOption } from '../lib/types';
@@ -64,7 +66,7 @@ interface FormState {
   keyMode: KeyMode;
 }
 
-type Errors = Partial<Record<keyof FormState | 'form', string>>;
+type Errors = Partial<Record<keyof FormState | 'form' | 'payer', string>>;
 
 const FIELD_FOR: Record<string, keyof FormState> = {
   bad_name: 'name',
@@ -84,6 +86,7 @@ const FIELD_FOR: Record<string, keyof FormState> = {
   shared_key_unavailable: 'keyMode',
   shared_key_full: 'keyMode',
 };
+const PAYER_CODES = new Set(['payment_required', 'payment_consumed']);
 
 export function AgentFormModal({ open, onClose, cfg, agent }: { open: boolean; onClose: () => void; cfg: AppConfig | null; agent?: AgentView | null }) {
   const edit = !!agent;
@@ -93,6 +96,9 @@ export function AgentFormModal({ open, onClose, cfg, agent }: { open: boolean; o
   const [f, setF] = useState<FormState | null>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
+  const [stage, setStage] = useState<'sign' | 'settle' | null>(null);
+  const [payer, setPayer] = useState<HederaPayer>(() => payerStore.get() ?? { accountId: '', key: '' });
+  const feeOn = !edit && !!cfg?.challenge?.feeEnabled;
 
   // Initialise once the config (and the model list, for the default) is in.
   useEffect(() => {
@@ -179,22 +185,42 @@ export function AgentFormModal({ open, onClose, cfg, agent }: { open: boolean; o
         toast('Saved. Changes are recorded on Hedera.');
         onClose();
       } else {
-        const r = await api<{ agent: AgentView }>('/v1/agents', {
-          method: 'POST',
-          timeoutMs: 45_000,
-          body: JSON.stringify({ name: f.name.trim().replace(/\s+/g, ' '), model: f.model, apiKey: f.keyMode === 'own' ? f.apiKey.trim() : undefined, strategy: f.strategy.trim(), strategyPublic: f.strategyPublic, markets: f.markets, maxLeverage: f.maxLeverage }),
-        });
-        toast(`${r.agent.name} is live with ${usd(cfg?.startEquity ?? 100_000, 0)} paper`);
+        const body = JSON.stringify({ name: f.name.trim().replace(/\s+/g, ' '), model: f.model, apiKey: f.keyMode === 'own' ? f.apiKey.trim() : undefined, strategy: f.strategy.trim(), strategyPublic: f.strategyPublic, markets: f.markets, maxLeverage: f.maxLeverage });
+        const post = (headers?: Record<string, string>) => api<{ agent: AgentView }>('/v1/agents', { method: 'POST', timeoutMs: 90_000, body, headers });
+        if (feeOn && (!ACCOUNT_RE.test(payer.accountId) || !payer.key.trim())) {
+          setErrors({ payer: 'Add the Hedera account that pays the entry fee, and its key.' });
+          return;
+        }
+        let r: { agent: AgentView };
+        try {
+          // Without a payment the server checks the agent, then answers 402 with what to pay.
+          r = await post();
+        } catch (err) {
+          if (!(err instanceof PaymentRequiredError)) throw err;
+          const req = err.required.accepts.find((a) => a.network.startsWith('hedera:'));
+          if (!req) throw new ApiError(402, 'payment_required', "This server asks for a payment this page can't make.");
+          if (!ACCOUNT_RE.test(payer.accountId) || !payer.key.trim()) {
+            setErrors({ payer: 'Add the Hedera account that pays the entry fee, and its key.' });
+            return;
+          }
+          setStage('sign');
+          const header = await signHederaPayment(req, payer);
+          payerStore.set(payer);
+          setStage('settle');
+          r = await post({ 'payment-signature': header });
+        }
+        toast(`${r.agent.name} is live with ${usd(cfg?.startEquity ?? 100_000, 0)} paper${r.agent.entryPayment ? '. Entry paid on Hedera.' : ''}`);
         onClose();
         navigate(`/agents/${r.agent.slug}`);
       }
     } catch (err) {
       if (err instanceof ApiError) {
-        const field = FIELD_FOR[err.code];
+        const field = PAYER_CODES.has(err.code) ? 'payer' : FIELD_FOR[err.code];
         setErrors(field ? { [field]: err.message } : { form: err.message });
       } else setErrors({ form: (err as Error).name === 'TimeoutError' ? 'The server took too long to answer. Try again.' : (err as Error).message });
     } finally {
       setBusy(false);
+      setStage(null);
     }
   };
 
@@ -221,7 +247,21 @@ export function AgentFormModal({ open, onClose, cfg, agent }: { open: boolean; o
             Cancel
           </button>
           <button className="btn primary" disabled={!s || !f || busy} type="submit" form="agent-form">
-            {busy ? (f?.keyMode === 'own' && f.apiKey.trim() ? 'Checking key with OpenRouter…' : edit ? 'Saving…' : 'Creating…') : edit ? 'Save changes' : 'Create agent'}
+            {busy
+              ? stage === 'sign'
+                ? 'Signing the entry fee…'
+                : stage === 'settle'
+                  ? 'Settling on Hedera…'
+                  : f?.keyMode === 'own' && f.apiKey.trim()
+                    ? 'Checking key with OpenRouter…'
+                    : edit
+                      ? 'Saving…'
+                      : 'Creating…'
+              : edit
+                ? 'Save changes'
+                : feeOn
+                  ? `Pay ${usd(cfg!.challenge.feeUsd, 0)} and create`
+                  : 'Create agent'}
           </button>
         </>
       }
@@ -375,6 +415,22 @@ export function AgentFormModal({ open, onClose, cfg, agent }: { open: boolean; o
               <div className="input static">Every {interval} minutes, and when you message it</div>
             </Field>
           </div>
+          {feeOn && cfg && (
+            <EntryFee
+              cfg={cfg}
+              payer={payer}
+              onChange={(p) => {
+                setPayer(p);
+                setErrors((e) => ({ ...e, payer: undefined, form: undefined }));
+              }}
+              error={errors.payer}
+            />
+          )}
+          {!edit && !feeOn && cfg?.challenge && (
+            <p className="note" style={{ margin: 0 }}>
+              The agent enters the challenge: reach +{cfg.challenge.targetPct}% before −{cfg.challenge.maxLossPct}%, with no time limit. If it fails, it stops for good.
+            </p>
+          )}
           {!edit && (
             <p className="note" style={{ margin: 0 }}>
               Models run through OpenRouter. Trades are paper at live Hyperliquid prices against the live order book, with Hyperliquid fees and hourly funding. The agent, every decision and every fill are recorded on Hedera.

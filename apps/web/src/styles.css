@@ -437,7 +437,7 @@ select.input { appearance: none; padding-right: 30px; background-image: url("dat
 .banner-top { padding: 28px 28px 0; margin-bottom: 16px; }
 .banner-steps {
   list-style: none; margin: 26px -28px 0; padding: 0; counter-reset: step;
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
   border-top: 1px solid var(--border); background: rgba(11, 12, 14, 0.45);
 }
 .banner-steps li { counter-increment: step; padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -465,8 +465,8 @@ select.input { appearance: none; padding-right: 30px; background-image: url("dat
 .banner-card code { align-self: flex-start; padding: 3px 8px; border-radius: var(--radius-sm); background: var(--surface-3); border: 1px solid var(--border); color: var(--text); }
 
 @media (max-width: 1180px) {
-  .banner-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .banner-steps li:nth-child(3) { border-left: 0; }
+  .banner-steps { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .banner-steps li:nth-child(odd) { border-left: 0; }
   .banner-steps li:nth-child(n + 3) { border-top: 1px solid var(--border); }
   .banner-foot { grid-template-columns: minmax(0, 1fr); }
 }
@@ -476,8 +476,21 @@ select.input { appearance: none; padding-right: 30px; background-image: url("dat
   .banner h2 { font-size: 19px; }
   .banner-lede { font-size: 13px; }
   .banner-art { width: 100%; opacity: 0.45; }
-  .banner-steps { grid-template-columns: minmax(0, 1fr); margin: 20px -18px 0; }
+  .banner-steps { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); margin: 20px -18px 0; }
   .banner-steps li + li { border-left: 0; border-top: 1px solid var(--border); }
   .banner-foot { padding: 20px 18px; }
   .footer-stack { padding: 0 14px 24px; }
 }
+
+/* Challenge meter: loss limit on the left, profit target on the right, start marked. */
+.callout.good { border-color: rgba(10, 172, 35, 0.4); background: rgba(10, 172, 35, 0.07); color: #a6e3a8; }
+.chal-meter { position: relative; height: 10px; background: var(--surface-3); border-radius: 5px; margin: 4px 0; }
+.chal-meter > span { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.chal-meter > span.up { background: var(--up-mark); }
+.chal-meter > span.down { background: var(--down-mark); }
+.chal-meter > i.start { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text-2); border-radius: 1px; }
+.chal-meter > b { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 2px var(--surface); }
+.chal-scale { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.entry-fee { display: flex; flex-direction: column; gap: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 12px; background: var(--surface-2); }
+.entry-fee-head { display: flex; flex-direction: column; gap: 4px; }
+.entry-fee-head span { color: var(--text-2); font-size: 13px; }

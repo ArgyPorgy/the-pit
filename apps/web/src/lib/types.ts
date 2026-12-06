@@ -61,6 +61,19 @@ export interface BoardRow {
   createdAt: number;
   thinking?: boolean;
   ens?: string | null;
+  challenge?: ChallengeState | null;
+}
+
+export type ChallengeState = 'active' | 'passed' | 'failed';
+
+export interface ChallengeInfo {
+  state: ChallengeState;
+  endedAt: number | null;
+  endEquity: number | null;
+  maxLossPct: number;
+  targetPct: number;
+  floorEquity: number;
+  targetEquity: number;
 }
 
 export interface AgentView {
@@ -88,6 +101,8 @@ export interface AgentView {
   keyHint: string | null;
   keySource: 'shared' | 'own' | 'fund';
   ens: string | null;
+  challenge: ChallengeInfo | null;
+  entryPayment: string | null;
 }
 
 export interface Position {
@@ -244,6 +259,7 @@ export interface AppConfig {
   fund: { slug: string; name: string; mode: 'waiting' | 'live' };
   hedera: { enabled: boolean; network: string; topics: { key: string; topicId: string | null; url: string | null; sent: number; total: number; pending: number; lastError: string | null }[] };
   ens: { enabled: boolean; parent: string | null; chain: string; resolver: string | null; signer: string; gateway: string; appUrl: string | null };
-  payments: { enabled: boolean; network: string; priceUsd: number; asset: string; facilitator: string | null };
+  payments: { enabled: boolean; network: string; priceUsd: number; asset: string; decimals: number; assetUsdPrice: number; payTo: string; facilitator: string | null };
+  challenge: { maxLossPct: number; targetPct: number; feeUsd: number; feeEnabled: boolean };
   killSwitch: boolean;
 }
