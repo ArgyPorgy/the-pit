@@ -260,6 +260,6 @@ export interface AppConfig {
   hedera: { enabled: boolean; network: string; topics: { key: string; topicId: string | null; url: string | null; sent: number; total: number; pending: number; lastError: string | null }[] };
   ens: { enabled: boolean; parent: string | null; chain: string; resolver: string | null; signer: string; gateway: string; appUrl: string | null };
   payments: { enabled: boolean; network: string; priceUsd: number; asset: string; decimals: number; assetUsdPrice: number; payTo: string; facilitator: string | null };
-  challenge: { maxLossPct: number; targetPct: number; feeUsd: number; feeEnabled: boolean; rewardPusd: number; rewardLive: boolean };
+  challenge: { maxLossPct: number; targetPct: number; feeUsd: number; feeEnabled: boolean; rewardPusd: number; rewardSymbol?: string; rewardLive: boolean };
   killSwitch: boolean;
 }

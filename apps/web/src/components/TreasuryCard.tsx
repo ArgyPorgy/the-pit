@@ -1,4 +1,4 @@
-// Pit Boss's governed treasury (Bloxchain on Base Sepolia): where deposits sit, the on-chain policy
+// Pit Boss's governed treasury (Bloxchain on Base mainnet): where deposits sit, the on-chain policy
 // that limits the agent, and the transactions that prove it: one allowed, the rest refused.
 import { useState } from 'react';
 import { api, ApiError, useResource } from '../lib/api';
@@ -20,6 +20,8 @@ interface Payout {
 
 interface Treasury {
   network: string;
+  chainName: string;
+  symbols: { deposit: string; refused: string };
   explorer: string;
   account: { address: string; url: string; mintTx: string | null };
   roles: { owner: string; broadcaster: string; recovery: string; agent: string; agentRole: string };
@@ -28,7 +30,7 @@ interface Treasury {
   policy: { text: string; tx: string | null }[];
   proofs: { key: string; label: string; url: string; outcome: 'completed' | 'refused'; reason: string | null; why: string | null; amount: string | null }[];
   balances: { treasuryPusd: number; treasuryPrisk: number; deskPusd: number; at: number } | null;
-  payouts: { live: boolean; problem: string | null; rewardPusd: number; recent: Payout[] };
+  payouts: { live: boolean; problem: string | null; rewardPusd: number; rewardSymbol?: string; recent: Payout[] };
 }
 
 function StatusBadge({ s }: { s: Payout['status'] }) {
@@ -48,10 +50,10 @@ function StatusBadge({ s }: { s: Payout['status'] }) {
 }
 
 /** The fund owner directs Pit Boss to move funds. Any token can be asked for; the account decides. */
-function DirectTreasury({ onDone }: { onDone: () => void }) {
+function DirectTreasury({ onDone, sym, chain }: { onDone: () => void; sym: Treasury['symbols']; chain: string }) {
   const [to, setTo] = useState('');
   const [token, setToken] = useState<'pusd' | 'prisk'>('pusd');
-  const [amount, setAmount] = useState('100');
+  const [amount, setAmount] = useState('1');
   const [busy, setBusy] = useState(false);
   const [last, setLast] = useState<Payout | null>(null);
   const send = async () => {
@@ -72,17 +74,17 @@ function DirectTreasury({ onDone }: { onDone: () => void }) {
     <div className="treasury-direct">
       <b style={{ fontSize: 13 }}>Direct the treasury</b>
       <span className="faint" style={{ fontSize: 12 }}>
-        Pit Boss signs the request with its own key and the account checks it against its policy. Ask for pRISK to watch it refuse.
+        Pit Boss signs the request with its own key and the account checks it against its policy. Ask for {sym.refused} to watch it refuse.
       </span>
       <div className="row wrap" style={{ gap: 8 }}>
         <input className="input mono" style={{ flex: '2 1 220px' }} placeholder="0x… recipient" value={to} onChange={(e) => setTo(e.target.value)} spellCheck={false} />
         <input className="input" style={{ flex: '0 1 100px' }} type="number" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount" />
         <select className="input" style={{ flex: '0 1 100px' }} value={token} onChange={(e) => setToken(e.target.value as 'pusd' | 'prisk')} aria-label="Token">
-          <option value="pusd">pUSD</option>
-          <option value="prisk">pRISK</option>
+          <option value="pusd">{sym.deposit}</option>
+          <option value="prisk">{sym.refused}</option>
         </select>
         <button className="btn primary" disabled={busy || !/^0x[0-9a-fA-F]{40}$/.test(to.trim()) || !(Number(amount) > 0)} onClick={() => void send()}>
-          {busy ? 'Waiting for Base Sepolia…' : 'Send request'}
+          {busy ? `Waiting for ${chain}…` : 'Send request'}
         </button>
       </div>
       {last && (
@@ -112,7 +114,7 @@ export function TreasuryCard({ fundName, isOwner }: { fundName: string; isOwner:
   if (!t) return null;
   const b = t.balances;
   return (
-    <Card title="Governed treasury" sub={`Deposits for ${fundName}, held in a Bloxchain account on Base Sepolia`}>
+    <Card title="Governed treasury" sub={`Deposits for ${fundName}, held in a Bloxchain account on ${t.chainName}`}>
       <div className="stack" style={{ gap: 14 }}>
         <div className="treasury-addr">
           <span className="faint">Deposit address</span>
@@ -125,16 +127,16 @@ export function TreasuryCard({ fundName, isOwner }: { fundName: string; isOwner:
 
         <div className="treasury-stats">
           <div>
-            <span className="faint">Treasury pUSD</span>
-            <b className="num">{b ? num(b.treasuryPusd, 0) : '—'}</b>
+            <span className="faint">Treasury {t.symbols.deposit}</span>
+            <b className="num">{b ? num(b.treasuryPusd, 2) : '—'}</b>
           </div>
           <div>
-            <span className="faint">Treasury pRISK</span>
-            <b className="num">{b ? num(b.treasuryPrisk, 0) : '—'}</b>
+            <span className="faint">Treasury {t.symbols.refused}</span>
+            <b className="num">{b ? num(b.treasuryPrisk, 4) : '—'}</b>
           </div>
           <div>
-            <span className="faint">Moved to the desk</span>
-            <b className="num">{b ? num(b.deskPusd, 0) : '—'}</b>
+            <span className="faint">Owner wallet {t.symbols.deposit}</span>
+            <b className="num">{b ? num(b.deskPusd, 2) : '—'}</b>
           </div>
         </div>
 
@@ -186,7 +188,7 @@ export function TreasuryCard({ fundName, isOwner }: { fundName: string; isOwner:
 
         <div>
           <div className="faint" style={{ fontSize: 12, marginBottom: 6 }}>
-            Payouts through the account{t.payouts.rewardPusd > 0 ? ` · passing the challenge pays ${num(t.payouts.rewardPusd, 0)} pUSD` : ''}
+            Payouts through the account{t.payouts.rewardPusd > 0 ? ` · passing the challenge pays ${num(t.payouts.rewardPusd, 2)} ${t.payouts.rewardSymbol ?? t.symbols.deposit}` : ''}
           </div>
           {!t.payouts.live && <div className="callout warn" style={{ fontSize: 12 }}>Payouts are paused: {t.payouts.problem}</div>}
           {t.payouts.recent.length === 0 ? (
@@ -200,7 +202,7 @@ export function TreasuryCard({ fundName, isOwner }: { fundName: string; isOwner:
                   <div className="row-between" style={{ gap: 8 }}>
                     <span style={{ fontSize: 13 }}>
                       <b>
-                        {num(Number(p.amount), 0)} {p.symbol}
+                        {num(Number(p.amount), 2)} {p.symbol}
                       </b>{' '}
                       {p.kind === 'challenge_reward' ? `challenge reward${p.agent ? ` for ${p.agent}` : ''}` : 'requested by the owner'} → <span className="mono">{short(p.to)}</span>
                     </span>
@@ -217,10 +219,10 @@ export function TreasuryCard({ fundName, isOwner }: { fundName: string; isOwner:
           )}
         </div>
 
-        {isOwner && t.payouts.live && <DirectTreasury onDone={() => void reload()} />}
+        {isOwner && t.payouts.live && <DirectTreasury onDone={() => void reload()} sym={t.symbols} chain={t.chainName} />}
 
         <p className="note" style={{ margin: 0 }}>
-          Agent key <span className="mono">{short(t.roles.agent)}</span> holds the {t.roles.agentRole} role; owner <span className="mono">{short(t.roles.owner)}</span> keeps config and recovery. Every payout The Pit makes goes through this account, so nothing leaves it unless the policy allows. These are testnet tokens; {fundName}'s trading on Hyperliquid is separate and uses real money only.
+          Agent key <span className="mono">{short(t.roles.agent)}</span> holds the {t.roles.agentRole} role; owner <span className="mono">{short(t.roles.owner)}</span> keeps config and recovery. Every payout The Pit makes goes through this account, so nothing leaves it unless the policy allows. It holds real USDC on {t.chainName}; {fundName}'s trading on Hyperliquid is separate and also uses real money only.
         </p>
       </div>
     </Card>
