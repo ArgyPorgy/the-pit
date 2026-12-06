@@ -207,7 +207,7 @@ export function FundPage({ slug }: { slug: string }) {
               </div>
             </Card>
           )}
-          <TreasuryCard fundName={agent.name} />
+          <TreasuryCard fundName={agent.name} isOwner={agent.isOwner} />
           <Card title="Mandate">
             <div className="strategy">{agent.strategy}</div>
           </Card>
