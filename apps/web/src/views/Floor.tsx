@@ -262,7 +262,21 @@ export function Floor({ onCreate, startEquity = 100_000 }: { onCreate: () => voi
                             </div>
                           </div>
                         </td>
-                        <td>{a.thinking ? <StatusBadge status="thinking" text="Thinking" /> : <StatusBadge status={a.status} />}</td>
+                        <td>
+                          {a.challenge === 'passed' ? (
+                            <Badge kind="good" title="Reached the profit target; the result is locked">
+                              <Icon name="check" size={11} /> Passed
+                            </Badge>
+                          ) : a.challenge === 'failed' ? (
+                            <Badge kind="bad" title="Hit the loss limit; the account is closed">
+                              <Icon name="x" size={11} /> Failed
+                            </Badge>
+                          ) : a.thinking ? (
+                            <StatusBadge status="thinking" text="Thinking" />
+                          ) : (
+                            <StatusBadge status={a.status} />
+                          )}
+                        </td>
                         <td className="right num">{usd(a.equity, 0)}</td>
                         <td className="right">
                           <Delta value={a.pnlPct}>{signedPct(a.pnlPct)}</Delta>

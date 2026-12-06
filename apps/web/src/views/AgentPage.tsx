@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, ApiError, useNow, useResource } from '../lib/api';
-import { ago, num, short, until, usd } from '../lib/format';
+import { ago, num, short, signedPct, until, usd } from '../lib/format';
 import { linkTo, navigate } from '../lib/router';
-import type { Account, AgentView, AppConfig, Fill, OrderView } from '../lib/types';
+import type { Account, AgentView, AppConfig, ChallengeInfo, Fill, OrderView } from '../lib/types';
 import { CandleChart, EquityChart } from '../components/charts';
 import { AccountStats, ChatPanel, FillsTable, HederaRecords, OrdersTable, PositionsTable, RunsTimeline } from '../components/parts';
 import { Badge, Card, Copy, Empty, ErrorNote, Icon, Modal, Seg, Skeleton, StatusBadge, toast } from '../components/ui';
@@ -43,6 +43,68 @@ export function EquityCard({ slug, start }: { slug: string; start: number }) {
       ) : (
         <EquityChart points={pts} start={start} height={240} />
       )}
+    </Card>
+  );
+}
+
+/** The account challenge: a meter from the loss limit to the profit target, with the start marked. */
+export function ChallengeCard({ c, account }: { c: ChallengeInfo; account: Account | null }) {
+  const now = useNow(30_000);
+  const start = account?.startEquity ?? (c.floorEquity / (1 - c.maxLossPct / 100));
+  const equity = c.state === 'active' ? (account?.equity ?? start) : (c.endEquity ?? account?.equity ?? start);
+  const span = c.targetEquity - c.floorEquity;
+  const at = (x: number) => Math.min(100, Math.max(0, ((x - c.floorEquity) / span) * 100));
+  const startAt = at(start);
+  const nowAt = at(equity);
+  const ret = ((equity - start) / start) * 100;
+  const up = equity >= start;
+  return (
+    <Card
+      title="Challenge"
+      sub={`Reach +${c.targetPct}% before −${c.maxLossPct}%. No time limit.`}
+      actions={
+        c.state === 'passed' ? (
+          <Badge kind="good">
+            <Icon name="check" size={11} /> Passed
+          </Badge>
+        ) : c.state === 'failed' ? (
+          <Badge kind="bad">
+            <Icon name="x" size={11} /> Failed
+          </Badge>
+        ) : (
+          <Badge kind="info">In progress</Badge>
+        )
+      }
+    >
+      <div className="stack" style={{ gap: 10 }}>
+        <div className="row-between">
+          <span className={`num ${up ? 'up' : 'down'}`} style={{ fontSize: 20, fontWeight: 600 }}>
+            {signedPct(ret)}
+          </span>
+          <span className="faint" style={{ fontSize: 12 }}>
+            equity {usd(equity, 0)}
+          </span>
+        </div>
+        <div className="chal-meter" role="meter" aria-valuemin={c.floorEquity} aria-valuemax={c.targetEquity} aria-valuenow={equity} aria-label="Equity between the loss limit and the target">
+          <span className={up ? 'up' : 'down'} style={{ left: `${Math.min(startAt, nowAt)}%`, width: `${Math.abs(nowAt - startAt)}%` }} />
+          <i className="start" style={{ left: `${startAt}%` }} />
+          <b style={{ left: `${nowAt}%` }} />
+        </div>
+        <div className="chal-scale">
+          <span>
+            −{c.maxLossPct}% · {usd(c.floorEquity, 0)}
+          </span>
+          <span>start {usd(start, 0)}</span>
+          <span>
+            +{c.targetPct}% · {usd(c.targetEquity, 0)}
+          </span>
+        </div>
+        <p className="note" style={{ margin: 0 }}>
+          {c.state === 'active'
+            ? `${usd(Math.max(0, c.targetEquity - equity), 0)} to the target, ${usd(Math.max(0, equity - c.floorEquity), 0)} above the limit. Equity is marked to live prices; touching either line closes the book.`
+            : `${c.state === 'passed' ? 'Passed' : 'Failed'} ${c.endedAt ? ago(c.endedAt, now) : ''}. The book is closed and the agent is stopped for good; the result is on Hedera.`}
+        </p>
+      </div>
     </Card>
   );
 }
@@ -111,9 +173,10 @@ function OwnerControls({ agent, onChanged }: { agent: AgentView; onChanged: () =
   };
   if (agent.status === 'deleted') return null;
   const fund = agent.kind === 'fund';
+  const over = !!agent.challenge && agent.challenge.state !== 'active';
   return (
     <>
-      <button className="btn" disabled={!!busy || agent.status !== 'running' || agent.thinking} onClick={() => void act('run', () => api(`/v1/agents/${agent.slug}/run`, { method: 'POST' }), 'Check-in started')} title={agent.status !== 'running' ? 'Resume it first' : agent.thinking ? 'It is thinking right now' : 'Wake it up now'}>
+      <button className="btn" disabled={!!busy || over || agent.status !== 'running' || agent.thinking} onClick={() => void act('run', () => api(`/v1/agents/${agent.slug}/run`, { method: 'POST' }), 'Check-in started')} title={agent.status !== 'running' ? 'Resume it first' : agent.thinking ? 'It is thinking right now' : 'Wake it up now'}>
         <Icon name="play" size={12} /> Run now
       </button>
       {!fund &&
@@ -121,7 +184,7 @@ function OwnerControls({ agent, onChanged }: { agent: AgentView; onChanged: () =
           <button className="btn" disabled={!!busy} onClick={() => void act('pause', () => api(`/v1/agents/${agent.slug}`, { method: 'PATCH', body: JSON.stringify({ status: 'paused' }) }), 'Paused. Open positions keep their stops and targets.')}>
             <Icon name="pause" size={12} /> Pause
           </button>
-        ) : agent.status === 'paused' ? (
+        ) : agent.status === 'paused' && !over ? (
           <button className="btn" disabled={!!busy} onClick={() => void act('resume', () => api(`/v1/agents/${agent.slug}`, { method: 'PATCH', body: JSON.stringify({ status: 'running' }) }), 'Resumed')}>
             <Icon name="play" size={12} /> Resume
           </button>
@@ -165,6 +228,8 @@ export function AgentHeader({ agent, right }: { agent: AgentView; right?: ReactN
             <StatusBadge status={agent.status} />
           )}
           {agent.kind === 'fund' && <Badge kind="outline">House fund</Badge>}
+          {agent.challenge?.state === 'passed' && <Badge kind="good">Challenge passed</Badge>}
+          {agent.challenge?.state === 'failed' && <Badge kind="bad">Challenge failed</Badge>}
           {agent.isOwner && <Badge kind="outline">Yours</Badge>}
         </div>
         <p className="row wrap" style={{ gap: 6, marginTop: 6 }}>
@@ -255,7 +320,14 @@ export function AgentPage({ slug }: { slug: string }) {
           {agent.isOwner ? ' Saving a new key or model in Edit restarts it.' : ''}
         </div>
       )}
-      {agent.status === 'paused' && agent.statusNote && <div className="callout warn">Paused: {agent.statusNote}</div>}
+      {agent.challenge && agent.challenge.state !== 'active' ? (
+        <div className={`callout ${agent.challenge.state === 'failed' ? 'bad' : 'good'}`}>
+          {agent.statusNote}
+          {agent.isOwner && agent.challenge.state === 'failed' ? ' Create a new agent to take the challenge again.' : ''}
+        </div>
+      ) : (
+        agent.status === 'paused' && agent.statusNote && <div className="callout warn">Paused: {agent.statusNote}</div>
+      )}
       {agent.status === 'running' && agent.statusNote && <div className="callout">{agent.statusNote}</div>}
 
       {account && (
@@ -307,6 +379,7 @@ export function AgentPage({ slug }: { slug: string }) {
               <Copy text={agent.strategyHash} />
             </div>
           </Card>
+          {agent.challenge && <ChallengeCard c={agent.challenge} account={account} />}
           {agent.kind === 'user' && (
             <Card title="Fund weight" sub="How much the house fund trusts this agent">
               {weight ? (
