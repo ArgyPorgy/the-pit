@@ -11,6 +11,7 @@ import { Fund } from './fund';
 import { Auth } from './auth';
 import { EnsGateway } from './ens';
 import { Payments } from './payments';
+import { Challenges } from './challenge';
 import { buildApi } from './api';
 import { every, logger, now, setLogLevel } from './util';
 
@@ -50,6 +51,7 @@ async function main() {
   const weights = new Weights(db, paper);
   const house = new HouseKey();
   const agents = new Agents(db, market, paper, news, weights, hcs, catalog, house);
+  const challenges = new Challenges(db, paper, market, hcs);
   const fund = new Fund(db, market, paper, hcs, catalog, weights);
   fund.ensure(agents);
   const auth = new Auth(db);
@@ -69,6 +71,7 @@ async function main() {
     every('catalog', 6 * 3600_000, () => catalog.refresh(true)),
     every('fund-live', 60_000, () => fund.refreshLive(), { immediate: true }),
     every('oi-history', 5 * 60_000, saveOi),
+    challenges.start(),
     ...(config.NEWS_ENABLED ? [every('news', 5 * 60_000, () => news.refresh(), { immediate: true, jitterMs: 20_000 })] : []),
   ];
 
