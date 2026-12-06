@@ -6,7 +6,7 @@ import { resolve, sep } from 'node:path';
 import { z } from 'zod/v4';
 import type { Db } from './db';
 import type { MarketData } from './market';
-import { INTERVALS, type Interval } from './market';
+import { INTERVALS, type Interval, UpstreamError } from './market';
 import type { PaperEngine } from './paper';
 import type { Agents } from './agents';
 import type { Fund } from './fund';
@@ -78,6 +78,7 @@ export async function buildApi(s: Services) {
 
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof HttpError) return reply.code(err.status).send({ error: { code: err.code, message: err.message, details: err.details } });
+    if (err instanceof UpstreamError) return reply.code(503).header('retry-after', '10').send({ error: { code: 'market_unavailable', message: err.message } });
     const e = err as { statusCode?: number; message?: string; code?: string };
     if (e.statusCode && e.statusCode < 500) return reply.code(e.statusCode).send({ error: { code: e.code ?? 'bad_request', message: e.message } });
     log.error(`${req.method} ${req.url} failed`, err instanceof Error ? err.stack?.split('\n').slice(0, 4).join(' | ') : err);
@@ -202,7 +203,7 @@ export async function buildApi(s: Services) {
   app.get<{ Params: { slug: string } }>('/v1/agents/:slug', async (req) => {
     const a = agentOr404(req.params.slug);
     const v = viewer(req);
-    const account = a.kind === 'fund' ? await s.fund.venue().account().catch(() => s.paper.account(a.id)) : s.paper.account(a.id);
+    const account = a.kind === 'fund' ? await s.fund.account().catch(() => null) : s.paper.account(a.id);
     const w = s.db.get<{ weight: number; score: number; inputs: string }>('SELECT weight, score, inputs FROM weights WHERE agent_id = ?', a.id);
     return { agent: s.agents.view(a, v), account, weight: w ? { weight: w.weight, score: w.score, inputs: JSON.parse(w.inputs) } : null };
   });
@@ -401,7 +402,7 @@ function signalBody(s: Services, id: string, tx: string) {
   const lastFundRun = fundRow
     ? s.db.get<{ id: string; summary: string | null; finished_at: number }>("SELECT id, summary, finished_at FROM runs WHERE agent_id = ? AND status = 'ok' AND trigger != 'chat' ORDER BY started_at DESC LIMIT 1", fundRow.id)
     : undefined;
-  const fundAcct = fundRow ? s.paper.account(fundRow.id) : null;
+  const fundAcct = s.fund.mode === 'live' ? s.weights.overrides.get(s.fund.agentId) ?? null : null;
   const top = s.weights
     .leaderboard()
     .filter((r) => r.kind === 'user' && r.weight > 0)
@@ -419,7 +420,7 @@ function signalBody(s: Services, id: string, tx: string) {
       latestNote: lastFundRun?.summary ?? null,
       noteAt: lastFundRun?.finished_at ?? null,
       hedera: lastFundRun ? s.hcs.forRef('run', lastFundRun.id)[0] ?? null : null,
-      positions: s.fund.mode === 'paper' ? (fundAcct?.positions ?? []).map((p) => ({ coin: p.coin, side: p.side, size: p.size, entryPx: p.entryPx, slPx: p.slPx, tpPx: p.tpPx })) : 'see /v1/fund',
+      positions: (fundAcct?.positions ?? []).map((p) => ({ coin: p.coin, side: p.side, size: p.size, entryPx: p.entryPx, slPx: p.slPx, tpPx: p.tpPx })),
     },
   };
 }

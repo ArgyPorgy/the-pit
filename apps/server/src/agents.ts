@@ -36,6 +36,8 @@ export interface AgentProfile {
 
 export interface FundHooks {
   profile(agent: AgentRow): Promise<AgentProfile>;
+  /** Why the fund can't think or trade right now (it trades real money only), or null. */
+  blocker?(): string | null;
   /** Called after each fund run with its outcome. */
   afterRun?(runId: string, ok: boolean, costUsd: number): void;
 }
@@ -331,6 +333,8 @@ export class Agents {
 
   runNow(owner: string, idOrSlug: string) {
     const a = this.owned(owner, idOrSlug);
+    const waiting = a.kind === 'fund' ? this.fund?.blocker?.() : null;
+    if (waiting) throw conflict('fund_waiting', `Not yet: ${waiting}.`);
     if (a.status !== 'running') throw conflict('not_running', 'Resume the agent first.');
     if (this.running.has(a.id)) throw conflict('busy', 'The agent is already thinking.');
     const blocked = this.budgetBlocker(a);
@@ -361,6 +365,8 @@ export class Agents {
     const src = this.keySource(a);
     if (src === 'own') return null;
     if (src === 'fund') {
+      const waiting = this.fund?.blocker?.();
+      if (waiting) return waiting;
       if (config.FUND_PROVIDER === 'openrouter') {
         const b = this.house.blocker();
         if (b) return b;

@@ -100,7 +100,8 @@ export class Weights {
     const weights = new Map(this.db.all<{ agent_id: string; weight: number; score: number }>('SELECT agent_id, weight, score FROM weights').map((w) => [w.agent_id, w]));
     return agents
       .map((a) => {
-        const acct = this.overrides.get(a.id) ?? this.paper.account(a.id);
+        // The fund's only book is its live Hyperliquid account (an old paper account is ignored).
+        const acct = this.overrides.get(a.id) ?? (a.kind === 'fund' ? null : this.paper.account(a.id));
         return {
           id: a.id,
           slug: a.slug,

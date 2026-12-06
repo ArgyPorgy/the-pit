@@ -9,7 +9,6 @@ import type { ModelCatalog } from './llm';
 import { LlmError } from './llm';
 import type { AgentRow } from './tools';
 import { LiveVenue } from './hyperliquid';
-import { PaperVenue } from './venue';
 import { config, fundLlmBlocker, liveBlocker } from './config';
 import { sha256 } from './crypto';
 import { logger, newId, now } from './util';
@@ -23,9 +22,10 @@ export const FUND_MANDATE = `Trade the most liquid Hyperliquid perps using every
  * The house hedge fund. Deployed by the operator, run on the strongest model available, trading on
  * its own schedule. Anyone can watch it; only FUND_OWNER_ADDRESS can talk to it.
  *
- * It trades the paper books by default. With FUND_LIVE and every guard in liveBlocker() satisfied,
- * it trades a real Hyperliquid account through an API wallet (which cannot withdraw), inside hard
- * limits on order size, gross exposure, daily loss and leverage that hold whatever the model decides.
+ * It trades real money only: a Hyperliquid account through an API wallet (which cannot withdraw),
+ * inside hard limits on order size, gross exposure, daily loss and leverage that hold whatever the
+ * model decides. Until every guard in liveBlocker() is satisfied it waits: no paper account, no
+ * thinking, no model spend.
  */
 export class Fund implements FundHooks {
   agentId = '';
@@ -41,8 +41,14 @@ export class Fund implements FundHooks {
     private weights: Weights,
   ) {}
 
-  get mode(): 'live' | 'paper' {
-    return liveBlocker() ? 'paper' : 'live';
+  get mode(): 'live' | 'waiting' {
+    return liveBlocker() ? 'waiting' : 'live';
+  }
+
+  /** Why the fund isn't trading, or null. */
+  blocker(): string | null {
+    const live = liveBlocker();
+    return live ? `it trades real money only, and ${live}` : fundLlmBlocker();
   }
 
   /** Creates or refreshes the fund's agent row from configuration. */
@@ -50,9 +56,9 @@ export class Fund implements FundHooks {
     agents.fund = this;
     const slug = slugify(config.FUND_NAME) || 'pit-boss';
     const owner = (config.FUND_OWNER_ADDRESS ?? ZERO).toLowerCase();
-    const llmBlocker = fundLlmBlocker();
-    const status = llmBlocker ? 'paused' : 'running';
-    const note = llmBlocker ? `Waiting for configuration: ${llmBlocker}.` : null;
+    const blocker = this.blocker();
+    const status = blocker ? 'paused' : 'running';
+    const note = blocker ? `Waiting for configuration: ${blocker}.` : null;
     const protocol = config.FUND_PROVIDER === 'anthropic' ? 'anthropic' : 'chat-completions';
     const markets = JSON.stringify(this.market.coins());
     const existing = this.db.get<AgentRow>("SELECT * FROM agents WHERE kind = 'fund' LIMIT 1");
@@ -64,7 +70,6 @@ export class Fund implements FundHooks {
            VALUES (?, ?, ?, 'fund', ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
           id, slug, config.FUND_NAME, owner, config.FUND_MODEL, protocol, FUND_MANDATE, sha256(FUND_MANDATE), markets, config.FUND_MAX_LEVERAGE, config.FUND_INTERVAL_MIN, status, note, now() + 15_000, now(),
         );
-        this.paper.openAccount(id, config.FUND_PAPER_EQUITY);
         this.hcs.enqueue('fund', 'agent', id, { event: 'created', agent: slug, name: config.FUND_NAME, owner, model: config.FUND_MODEL, mandateHash: sha256(FUND_MANDATE), mode: this.mode, limits: this.limits() });
       } else {
         const changed = existing.model !== config.FUND_MODEL || existing.owner_address !== owner || existing.markets !== markets || existing.max_leverage !== config.FUND_MAX_LEVERAGE || this.db.kvGet('fund_mode') !== this.mode;
@@ -85,21 +90,31 @@ export class Fund implements FundHooks {
     this.agentId = row.id;
     this.slug = row.slug;
     this.live = this.mode === 'live' ? new LiveVenue(this.db, this.market, this.hcs, row.id, row.slug) : null;
-    log.info(`${config.FUND_NAME}: ${this.mode} mode, ${llmBlocker ? `paused (${llmBlocker})` : `running on ${config.FUND_MODEL}`}${config.FUND_OWNER_ADDRESS ? '' : ', no owner address set (chat disabled)'}`);
+    // Earlier versions gave the fund a paper account. It never trades paper now: close anything left
+    // on it and keep it out of the paper books.
+    this.paper.external.add(row.id);
+    if (this.paper.account(row.id)) void this.paper.flatten(row.id, 'The fund trades real money only').catch((err) => log.warn('could not close the old paper book', err instanceof Error ? err.message : err));
+    log.info(`${config.FUND_NAME}: ${blocker ? `waiting (${blocker})` : `trading live on Hyperliquid ${config.HL_NETWORK}, thinking with ${config.FUND_MODEL}`}${config.FUND_OWNER_ADDRESS ? '' : ', no owner address set (chat disabled)'}`);
   }
 
+  /** The hard limits the live venue enforces (shown before live trading starts, too). */
   limits() {
-    return this.mode === 'live'
-      ? { venue: 'hyperliquid', network: config.HL_NETWORK, maxOrderUsd: config.FUND_MAX_ORDER_USD, maxGrossUsd: config.FUND_MAX_GROSS_USD, dailyLossLimitUsd: config.FUND_DAILY_LOSS_USD, maxLeverage: config.FUND_MAX_LEVERAGE }
-      : { venue: 'paper', startEquity: config.FUND_PAPER_EQUITY, maxLeverage: config.FUND_MAX_LEVERAGE };
+    return { venue: 'hyperliquid', network: config.HL_NETWORK, maxOrderUsd: config.FUND_MAX_ORDER_USD, maxGrossUsd: config.FUND_MAX_GROSS_USD, dailyLossLimitUsd: config.FUND_DAILY_LOSS_USD, maxLeverage: config.FUND_MAX_LEVERAGE };
   }
 
+  /** The live Hyperliquid venue. Throws while live trading isn't configured: there is no paper fallback. */
   venue() {
-    return this.live ?? new PaperVenue(this.paper, this.agentId);
+    if (!this.live) throw new LlmError('auth', this.blocker() ?? 'live trading is not configured');
+    return this.live;
+  }
+
+  /** The live account, or null while the fund is waiting. */
+  async account() {
+    return this.live ? this.live.account() : null;
   }
 
   async profile(agent: AgentRow): Promise<AgentProfile> {
-    const blocker = fundLlmBlocker();
+    const blocker = this.blocker();
     if (blocker) throw new LlmError('auth', blocker);
     await this.catalog.refresh().catch(() => undefined);
     const model = this.catalog.get(config.FUND_MODEL);
@@ -110,10 +125,10 @@ export class Fund implements FundHooks {
         : { protocol: 'chat-completions', model: config.FUND_MODEL, key: config.OPENROUTER_API_KEY!, maxTokens: 16000 };
     return {
       session,
-      system: fundSystemPrompt(agent, this.mode),
+      system: fundSystemPrompt(agent),
       venue: this.venue(),
       pricing: model,
-      liveLimits: this.mode === 'live' ? this.limits() : undefined,
+      liveLimits: this.limits(),
     };
   }
 
@@ -124,11 +139,9 @@ export class Fund implements FundHooks {
   /** In live mode the fund's equity history and leaderboard row come from Hyperliquid, once a minute. */
   async refreshLive() {
     if (!this.live) {
-      this.paper.external.delete(this.agentId);
       this.weights.overrides.delete(this.agentId);
       return;
     }
-    this.paper.external.add(this.agentId);
     const acct = await this.live.account();
     this.weights.overrides.set(this.agentId, acct);
     this.db.run('INSERT OR REPLACE INTO equity_points(agent_id, ts, equity) VALUES (?, ?, ?)', this.agentId, Math.floor(now() / 60_000) * 60_000, acct.equity);
@@ -138,7 +151,7 @@ export class Fund implements FundHooks {
     let account = null;
     let accountError: string | null = null;
     try {
-      account = await this.venue().account();
+      account = await this.account();
     } catch (err) {
       accountError = (err as Error).message;
     }
@@ -146,6 +159,7 @@ export class Fund implements FundHooks {
     const income = this.db.get<{ usd: number }>("SELECT COALESCE(SUM(amount_usd), 0) AS usd FROM ledger_entries WHERE kind = 'income'")!;
     return {
       mode: this.mode,
+      blocker: this.blocker(),
       liveBlocker: liveBlocker(),
       llmBlocker: fundLlmBlocker(),
       provider: config.FUND_PROVIDER,
@@ -163,15 +177,10 @@ export class Fund implements FundHooks {
   }
 }
 
-export function fundSystemPrompt(a: AgentRow, mode: 'live' | 'paper') {
-  const live = mode === 'live';
+export function fundSystemPrompt(a: AgentRow) {
   return `You are ${a.name}, the house hedge fund of The Pit, an arena where independent AI agents trade crypto perpetual futures in public.
 
-${
-  live
-    ? `You trade a REAL Hyperliquid ${config.HL_NETWORK} account with real money. Hard limits are enforced by the venue whatever you ask: orders up to $${config.FUND_MAX_ORDER_USD}, gross exposure up to $${config.FUND_MAX_GROSS_USD}, a daily loss limit of $${config.FUND_DAILY_LOSS_USD} (after which only reduce-only orders are accepted), and at most ${config.FUND_MAX_LEVERAGE}x leverage.`
-    : `You trade a paper account that started with $${config.FUND_PAPER_EQUITY.toLocaleString('en-US')}, at live Hyperliquid prices and against the live order book. Trade it as if it were real. Max leverage ${config.FUND_MAX_LEVERAGE}x.`
-}
+You trade a REAL Hyperliquid ${config.HL_NETWORK} account with real money. Hard limits are enforced by the venue whatever you ask: orders up to $${config.FUND_MAX_ORDER_USD}, gross exposure up to $${config.FUND_MAX_GROSS_USD}, a daily loss limit of $${config.FUND_DAILY_LOSS_USD} (after which only reduce-only orders are accepted), and at most ${config.FUND_MAX_LEVERAGE}x leverage.
 
 Your mandate:
 <mandate>

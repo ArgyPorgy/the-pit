@@ -74,7 +74,6 @@ const Env = z.object({
   ANTHROPIC_API_KEY: z.string().optional(),
   FUND_INTERVAL_MIN: z.coerce.number().int().min(5).max(240).default(30),
   FUND_DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(1.5),
-  FUND_PAPER_EQUITY: z.coerce.number().positive().default(100_000),
   // Real money on Hyperliquid. Off unless every line below is set and LIVE_CONFIRM is spelled exactly.
   FUND_LIVE: bool,
   FUND_LIVE_CONFIRM: z.string().optional(),
