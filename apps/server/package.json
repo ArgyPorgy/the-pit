@@ -9,6 +9,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
+    "@bloxchain/contracts": "2.0.0",
+    "@bloxchain/sdk": "2.0.2",
     "@fastify/cors": "^11.0.0",
     "@fastify/static": "^8.2.0",
     "@hashgraph/sdk": "^2.70.0",
