@@ -1,4 +1,4 @@
-// Pit Boss's governed treasury: a Bloxchain account on Base Sepolia that holds the fund's deposits.
+// Pit Boss's governed treasury: a Bloxchain account on Base mainnet that holds the fund's real USDC.
 // Every payout the app makes (challenge rewards, and the operator's manual transfers) goes through
 // it: Pit Boss's agent key signs a transfer request, the broadcaster submits it, and the account
 // decides. The server holds only those two keys. It can't change the policy, add roles or pay in a
@@ -44,6 +44,7 @@ const TRANSFER_GAS = 3_000_000n;
 interface Deployment {
   network: string;
   chainId: number;
+  chainName?: string;
   explorer: string;
   factory: Address;
   implementation: Address;
@@ -53,8 +54,10 @@ interface Deployment {
   agent: Address;
   agentRole?: { name: string; hash: string };
   desk: Address;
-  tokens: { pusd: { address: Address; tx: string }; prisk: { address: Address; tx: string } };
+  /** pusd: the whitelisted deposit token (USDC on mainnet); prisk: a token the policy refuses. */
+  tokens: Record<'pusd' | 'prisk', { address: Address; tx?: string | null; symbol?: string; decimals?: number }>;
   account: Address;
+  rehearsal?: { network: string; explorer: string; account: Address; note?: string };
   steps: Record<string, { tx?: string; at?: string; reason?: string | null; why?: string; amount?: string; signer?: string; [k: string]: unknown }>;
 }
 
@@ -96,7 +99,7 @@ export class Treasury {
     } catch (err) {
       log.warn('bloxchain/deployment.json is unreadable', err instanceof Error ? err.message : err);
     }
-    const chain = defineChain({ id: this.dep?.chainId ?? 84532, name: 'Base Sepolia', nativeCurrency: { decimals: 18, name: 'Ether', symbol: 'ETH' }, rpcUrls: { default: { http: [config.BLOX_RPC] } } });
+    const chain = defineChain({ id: this.dep?.chainId ?? 8453, name: this.dep?.chainName ?? 'Base', nativeCurrency: { decimals: 18, name: 'Ether', symbol: 'ETH' }, rpcUrls: { default: { http: [config.BLOX_RPC] } } });
     this.client = createPublicClient({ chain, transport: http(config.BLOX_RPC) }) as PublicClient;
     if (!this.dep) return;
     if (!config.BLOX_AGENT_KEY || !config.BLOX_BROADCASTER_KEY) {
@@ -126,15 +129,34 @@ export class Treasury {
     return this.signerProblem;
   }
 
+  private isCurrentToken(token: string) {
+    const d = this.dep;
+    return !!d && [d.tokens.pusd.address, d.tokens.prisk.address].some((a) => a.toLowerCase() === token.toLowerCase());
+  }
+
+  private txUrl(token: string, tx: string | null) {
+    const d = this.dep;
+    if (!tx || !d) return null;
+    return `${this.isCurrentToken(token) ? d.explorer : (d.rehearsal?.explorer ?? d.explorer)}/tx/${tx}`;
+  }
+
+  symbol(k: 'pusd' | 'prisk') {
+    return this.dep?.tokens[k].symbol ?? (k === 'pusd' ? 'pUSD' : 'pRISK');
+  }
+
+  decimals(k: 'pusd' | 'prisk') {
+    return this.dep?.tokens[k].decimals ?? (k === 'pusd' ? 6 : 18);
+  }
+
   async refresh() {
     const d = this.dep;
     if (!d) return;
     try {
       const read = (token: Address, who: Address) => this.client.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [who] });
       const [tp, tr, dp] = await Promise.all([read(d.tokens.pusd.address, d.account), read(d.tokens.prisk.address, d.account), read(d.tokens.pusd.address, d.desk)]);
-      this.balances = { treasuryPusd: Number(formatUnits(tp, 6)), treasuryPrisk: Number(formatUnits(tr, 18)), deskPusd: Number(formatUnits(dp, 6)), at: now() };
+      this.balances = { treasuryPusd: Number(formatUnits(tp, this.decimals('pusd'))), treasuryPrisk: Number(formatUnits(tr, this.decimals('prisk'))), deskPusd: Number(formatUnits(dp, this.decimals('pusd'))), at: now() };
     } catch (err) {
-      log.warn('could not read treasury balances from Base Sepolia', err instanceof Error ? err.message : err);
+      log.warn(`could not read treasury balances from ${d.chainName ?? d.network}`, err instanceof Error ? err.message : err);
     }
   }
 
@@ -175,7 +197,7 @@ export class Treasury {
     const id = newId('pay');
     this.db.run(
       `INSERT INTO treasury_payouts(id, kind, agent_id, recipient, token, symbol, amount, status, requested_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-      id, kind, agentId, recipient, d.tokens[token].address, token === 'pusd' ? 'pUSD' : 'pRISK', amount, by, now(),
+      id, kind, agentId, recipient, d.tokens[token].address, this.symbol(token), amount, by, now(),
     );
     return id;
   }
@@ -195,7 +217,12 @@ export class Treasury {
       return row;
     }
     const d = this.dep!;
-    const decimals = row.symbol === 'pUSD' ? 6 : 18;
+    if (!this.isCurrentToken(row.token)) {
+      // Booked against an earlier deployment (the Base Sepolia rehearsal): never resubmit it here.
+      this.db.run("UPDATE treasury_payouts SET status = 'error', reason = ? WHERE id = ?", 'booked on the earlier testnet treasury', id);
+      return this.db.get<PayoutRow>('SELECT * FROM treasury_payouts WHERE id = ?', id)!;
+    }
+    const decimals = row.token.toLowerCase() === d.tokens.pusd.address.toLowerCase() ? this.decimals('pusd') : this.decimals('prisk');
     let status: PayoutRow['status'];
     let reason: string | null;
     let tx: string;
@@ -315,7 +342,7 @@ export class Treasury {
         status: p.status,
         reason: p.reason,
         tx: p.tx,
-        url: p.tx && d ? `${d.explorer}/tx/${p.tx}` : null,
+        url: d ? this.txUrl(p.token, p.tx) : null,
         createdAt: p.created_at,
         settledAt: p.settled_at,
       }));
@@ -324,7 +351,7 @@ export class Treasury {
   rewardFor(agentId: string) {
     const p = this.db.get<PayoutRow>("SELECT * FROM treasury_payouts WHERE kind = 'challenge_reward' AND agent_id = ?", agentId);
     if (!p) return null;
-    return { amount: p.amount, symbol: p.symbol, to: p.recipient, status: p.status, reason: p.reason, tx: p.tx, url: p.tx && this.dep ? `${this.dep.explorer}/tx/${p.tx}` : null };
+    return { amount: p.amount, symbol: p.symbol, to: p.recipient, status: p.status, reason: p.reason, tx: p.tx, url: this.txUrl(p.token, p.tx) };
   }
 
   info() {
@@ -335,11 +362,14 @@ export class Treasury {
     const step = (k: string) => d.steps[k];
     const proof = (k: string, label: string) => {
       const s = step(k);
-      return s?.tx ? { key: k, label, tx: s.tx, url: tx(s.tx), outcome: s.reason ? 'refused' : 'completed', reason: s.reason ?? null, why: s.why ?? null, amount: s.amount ?? null, signer: s.signer ?? null } : null;
+      const ex = typeof s?.explorer === 'string' ? s.explorer : d.explorer;
+      return s?.tx ? { key: k, label: s.network && s.network !== d.network ? `${label} (${s.network === 'base-sepolia' ? 'Base Sepolia rehearsal' : s.network})` : label, tx: s.tx, url: `${ex}/tx/${s.tx}`, outcome: s.reason ? 'refused' : 'completed', reason: s.reason ?? null, why: s.why ?? null, amount: s.amount ?? null, signer: s.signer ?? null } : null;
     };
     return {
       network: d.network,
+      chainName: d.chainName ?? d.network,
       chainId: d.chainId,
+      symbols: { deposit: this.symbol('pusd'), refused: this.symbol('prisk') },
       explorer: d.explorer,
       protocol: 'Bloxchain BasicAccount (official BasicFactory clone)',
       account: { address: d.account, url: addr(d.account), mintTx: tx(step('mint')?.tx) },
@@ -347,19 +377,20 @@ export class Treasury {
       roles: { owner: d.owner, broadcaster: d.broadcaster, recovery: d.recovery, agent: d.agent, agentRole: d.agentRole?.name ?? 'PIT_BOSS_AGENT' },
       desk: { address: d.desk, url: addr(d.desk) },
       tokens: {
-        pusd: { symbol: 'pUSD', address: d.tokens.pusd.address, url: addr(d.tokens.pusd.address), whitelisted: true },
-        prisk: { symbol: 'pRISK', address: d.tokens.prisk.address, url: addr(d.tokens.prisk.address), whitelisted: false },
+        pusd: { symbol: this.symbol('pusd'), address: d.tokens.pusd.address, url: addr(d.tokens.pusd.address), whitelisted: true },
+        prisk: { symbol: this.symbol('prisk'), address: d.tokens.prisk.address, url: addr(d.tokens.prisk.address), whitelisted: false },
       },
       policy: [
         { text: 'The agent holds its own role (PIT_BOSS_AGENT) and may sign one thing: an ERC-20 transfer request.', tx: tx(step('agentRole')?.tx) },
-        { text: 'Only pUSD, the deposit asset, is whitelisted as a transfer target. Every other token is refused.', tx: tx(step('whitelist')?.tx) },
+        { text: `Only ${this.symbol('pusd')}, the deposit asset, is whitelisted as a transfer target. Every other token is refused.`, tx: tx(step('whitelist')?.tx) },
         { text: 'The broadcaster submits the agent’s signed request and pays gas; it can’t sign for the agent.', tx: null },
         { text: 'Config, roles, recovery and the 24-hour time lock stay with the owner, a person.', tx: null },
       ],
-      proofs: [proof('allowed', 'Agent moves pUSD to the desk'), proof('refusedToken', 'Agent tries to move pRISK'), proof('refusedSigner', 'A key with no role tries to move pUSD')].filter(Boolean),
+      proofs: [proof('mint', 'Account minted from the official BasicFactory'), proof('whitelist', `Policy: whitelist ${this.symbol('pusd')} for transfer`), proof('agentRole', 'Role: PIT_BOSS_AGENT for the agent key'), proof('allowed', 'Agent moves funds to the desk'), proof('refusedToken', 'Agent tries to move a token off the whitelist'), proof('refusedSigner', 'A key with no role tries to move funds')].filter(Boolean),
       deposit: { tx: tx(step('deposit')?.tx), pusd: step('deposit')?.pusd ?? null },
+      rehearsal: d.rehearsal ? { ...d.rehearsal, url: `${d.rehearsal.explorer}/address/${d.rehearsal.account}` } : null,
       balances: this.balances,
-      payouts: { live: this.canPay, problem: this.canPay ? null : this.signerProblem, rewardPusd: config.CHALLENGE_REWARD_PUSD, recent: this.payouts() },
+      payouts: { live: this.canPay, problem: this.canPay ? null : this.signerProblem, rewardPusd: config.CHALLENGE_REWARD_PUSD, rewardSymbol: this.symbol("pusd"), recent: this.payouts() },
     };
   }
 }

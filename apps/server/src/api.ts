@@ -129,7 +129,7 @@ export async function buildApi(s: Services) {
     hedera: s.hcs.stats(),
     ens: s.ens.info(),
     payments: { enabled: !!s.payments, network: config.payments.network, priceUsd: config.SIGNAL_PRICE_USD, asset: config.payments.asset, decimals: config.payments.decimals, assetUsdPrice: config.payments.assetUsdPrice, payTo: config.payments.payTo, facilitator: config.payments.enabled ? config.payments.facilitatorUrl : null },
-    challenge: { ...challengeRules(), feeEnabled: !!s.payments && config.CHALLENGE_FEE_USD > 0, rewardPusd: s.treasury.enabled ? config.CHALLENGE_REWARD_PUSD : 0, rewardLive: s.treasury.canPay },
+    challenge: { ...challengeRules(), feeEnabled: !!s.payments && config.CHALLENGE_FEE_USD > 0, rewardPusd: s.treasury.enabled ? config.CHALLENGE_REWARD_PUSD : 0, rewardSymbol: s.treasury.symbol("pusd"), rewardLive: s.treasury.canPay },
     killSwitch: !!config.KILL_SWITCH,
   }));
 
@@ -322,7 +322,7 @@ export async function buildApi(s: Services) {
     return { fills: fills.map((f) => ({ ...f, hcs: fl.get(f.id) ?? null })), runs: runs.map((r) => ({ ...r, hcs: rl.get(r.id) ?? null })) };
   });
 
-  // Pit Boss's governed treasury on Base Sepolia (Bloxchain): deployment record and live balances.
+  // Pit Boss's governed treasury on Base mainnet (Bloxchain): deployment record and live balances.
   app.get('/v1/treasury', async () => ({ treasury: s.treasury.info() }));
 
   // The fund's owner asks Pit Boss to move treasury funds. Any token can be asked for: the Bloxchain

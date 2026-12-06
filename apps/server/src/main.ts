@@ -93,7 +93,7 @@ async function main() {
   const storage = storageInfo();
   if (storage.warning) log.warn(storage.warning);
   else log.info(`data in ${storage.dataDir}${storage.persistent ? ' (persistent disk)' : ''}`);
-  log.info(`Bloxchain treasury ${treasury.enabled ? `on Base Sepolia at ${treasury.info()!.account.address}; payouts ${treasury.canPay ? 'live' : `off (${treasury.problem})`}` : 'not deployed (run pnpm bloxchain:treasury)'}`);
+  log.info(`Bloxchain treasury ${treasury.enabled ? `on ${treasury.info()!.chainName} at ${treasury.info()!.account.address}; payouts ${treasury.canPay ? 'live' : `off (${treasury.problem})`}` : 'not deployed (run pnpm bloxchain:treasury)'}`);
   log.info(`paid input for the fund: ${paidSignal.enabled ? config.FUND_SIGNAL_URL : `off (${paidSignal.blocker})`}`);
   log.info(`x402 signal ${payments ? `on ${config.payments.network} at $${config.SIGNAL_PRICE_USD}` : 'off'}; ENS ${ens.enabled ? `*.${config.ENS_PARENT_NAME} (signer ${ens.signerAddress})` : 'off'}`);
 

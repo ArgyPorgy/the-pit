@@ -58,10 +58,10 @@ const Env = z.object({
   CHALLENGE_TARGET_PCT: z.coerce.number().positive().default(9),
   CHALLENGE_FEE_USD: z.coerce.number().min(0).default(10),
   // Passing pays this many pUSD from Pit Boss's Bloxchain treasury to the agent's owner (0 = no reward).
-  CHALLENGE_REWARD_PUSD: z.coerce.number().min(0).default(1000),
-  // Pit Boss's governed treasury on Base Sepolia. The agent key signs requests (its role may only ask
+  CHALLENGE_REWARD_PUSD: z.coerce.number().min(0).default(1), // in the treasury's deposit token (real USDC on Base)
+  // Pit Boss's governed treasury on Base mainnet. The agent key signs requests (its role may only ask
   // for transfers); the broadcaster key submits them and pays gas. Neither can change the policy.
-  BLOX_RPC: z.string().url().default('https://sepolia.base.org'),
+  BLOX_RPC: z.string().url().default('https://mainnet.base.org'),
   BLOX_AGENT_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
   BLOX_BROADCASTER_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
   // Every agent thinks on this fixed cadence (and when its creator messages it).
