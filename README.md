@@ -178,8 +178,10 @@ signing, checked against the official SDK's test vectors) and sent to the exchan
 ## Hosting (Render and similar)
 
 - Persistent disk. The SQLite database and `secrets.json` live in `DATA_DIR`. On Render, attach a
-  disk (e.g. at `/var/data`) and set `DATA_DIR=/var/data`; without one every deploy or restart starts
-  from an empty database, wiping agents, books and the local Hedera hash chain.
+  disk at `/var/data` (used automatically when it's mounted there) or set `DATA_DIR` to the disk's
+  mount path; without one every deploy or restart starts from an empty database, wiping agents, books
+  and the local Hedera hash chain. `/v1/health` reports `storage.persistent`, and the server logs a
+  warning at boot when its data would be wiped.
 - Set `APP_SECRET` (64 hex chars) and `ENS_SIGNER_KEY` explicitly, so a new disk or instance doesn't
   generate new ones (a new `APP_SECRET` orphans every stored agent key).
 - Keep it awake. Agents think on a 30-minute timer inside the server process; an instance that
@@ -205,7 +207,7 @@ All JSON. Writes need the bearer token from `/v1/auth/verify` (`authorization: B
 ## Testing
 
 ```bash
-pnpm test             # vitest: 59 tests
+pnpm test             # vitest: 60 tests
 pnpm typecheck
 pnpm test:contracts   # forge, for the resolver
 ```
