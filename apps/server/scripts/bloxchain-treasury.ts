@@ -21,6 +21,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import {
+  BaseError,
   createPublicClient,
   createWalletClient,
   decodeErrorResult,
@@ -204,22 +205,36 @@ async function innerError(account: Address, txId: bigint | null): Promise<string
 /** Decodes a revert's custom error by replaying the transaction against the state before it. */
 async function revertReason(hash: Hex): Promise<string> {
   const tx = await client.getTransaction({ hash });
-  try {
-    await client.call({ account: tx.from, to: tx.to!, data: tx.input, gas: tx.gas, blockNumber: tx.blockNumber! - 1n });
-    return 'no revert on replay';
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const data = msg.match(/custom error (0x[0-9a-f]{8})[:\s]*([0-9a-f]*)/i);
-    if (data) {
-      try {
-        const d = decodeErrorResult({ abi: engineBloxAbi as Abi, data: (data[1]! + data[2]!) as Hex });
-        return `${d.errorName}(${(d.args ?? []).map(String).join(', ')})`;
-      } catch {
-        return `custom error ${data[1]}`;
-      }
+  // Replay against the state before the transaction; public nodes that don't keep history return no
+  // revert data for that, so fall back to the latest state (a refused request changed nothing).
+  for (const blockNumber of [tx.blockNumber! - 1n, undefined]) {
+    try {
+      await client.call({ account: tx.from, to: tx.to!, data: tx.input, gas: tx.gas, blockNumber });
+      return 'no revert on replay';
+    } catch (err) {
+      // The revert data sits in viem's error chain, not always in the message.
+      const data = err instanceof BaseError ? (err.walk((e) => typeof (e as { data?: unknown }).data === 'string') as { data?: Hex } | null)?.data : undefined;
+      if (data && data.length >= 10) return decodeRevert(`custom error ${data.slice(0, 10)}:${data.slice(10)}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (blockNumber !== undefined && !/custom error/i.test(msg)) continue;
+      return decodeRevert(msg);
     }
-    return msg.split('\n')[0]!.slice(0, 160);
   }
+  return 'no revert data';
+}
+
+/** Names a revert's custom error using the EngineBlox ABI. */
+function decodeRevert(msg: string): string {
+  const data = msg.match(/custom error (0x[0-9a-f]{8})[:\s]*([0-9a-f]*)/i);
+  if (data) {
+    try {
+      const d = decodeErrorResult({ abi: engineBloxAbi as Abi, data: (data[1]! + data[2]!) as Hex });
+      return `${d.errorName}(${(d.args ?? []).map(String).join(', ')})`;
+    } catch {
+      return `custom error ${data[1]}`;
+    }
+  }
+  return msg.split('\n')[0]!.slice(0, 160);
 }
 
 // ------------------------------------------------------------------------------------------
