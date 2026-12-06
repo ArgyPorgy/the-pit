@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
@@ -20,6 +20,11 @@ function loadDotEnv(path: string) {
 const ROOT = resolve(import.meta.dirname, '../../..');
 loadDotEnv(resolve(ROOT, '.env'));
 
+// On Render the app's own files are rebuilt on every deploy; only a mounted disk survives. When a disk
+// is mounted at Render's usual path and DATA_DIR isn't set, keep the data there.
+const RENDER_DISK = '/var/data';
+const defaultDataDir = process.env.RENDER && existsSync(RENDER_DISK) ? RENDER_DISK : resolve(ROOT, '.data');
+
 const bool = z
   .string()
   .optional()
@@ -37,7 +42,7 @@ const Env = z.object({
   PORT: z.coerce.number().int().default(8787),
   HOST: z.string().default('127.0.0.1'),
   PUBLIC_URL: z.string().url().optional(),
-  DATA_DIR: z.string().default(resolve(ROOT, '.data')),
+  DATA_DIR: z.string().default(defaultDataDir),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   NODE_ENV: z.string().optional(),
 
@@ -130,6 +135,29 @@ if (!parsed.success) {
 }
 const env = parsed.data;
 mkdirSync(env.DATA_DIR, { recursive: true });
+
+/**
+ * Whether DATA_DIR survives a deploy. A mounted disk sits on a different device from the app's files;
+ * on Render, a DATA_DIR on the app's own device is wiped by every deploy. Elsewhere it can't be told
+ * from inside the process, so `persistent` is null.
+ */
+export function storageInfo() {
+  const host = process.env.RENDER ? 'render' : null;
+  let separateVolume = false;
+  try {
+    separateVolume = statSync(env.DATA_DIR).dev !== statSync(ROOT).dev;
+  } catch {
+    // unreadable: report it as not separate
+  }
+  const persistent = host ? separateVolume : null;
+  return {
+    dataDir: env.DATA_DIR,
+    host,
+    separateVolume,
+    persistent,
+    warning: persistent === false ? `DATA_DIR (${env.DATA_DIR}) is on the app's own filesystem, which every deploy wipes: attach a persistent disk and point DATA_DIR at its mount path.` : null,
+  };
+}
 
 interface Secrets {
   appSecret: string;
