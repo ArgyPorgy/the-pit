@@ -1,7 +1,8 @@
 # Bloxchain builder feedback
 
 From building The Pit's governed treasury (`apps/server/scripts/bloxchain-treasury.ts`) with
-`@bloxchain/sdk@2.0.2` and `@bloxchain/contracts@2.0.0` on Base Sepolia, December 2026.
+`@bloxchain/sdk@2.0.2` and `@bloxchain/contracts@2.0.0`, rehearsed on Base Sepolia and live on
+Base mainnet (account `0x8d0d12643340D51F8e1c926B09c438e87A427Be7`, real USDC), December 2026.
 
 What we built: a BasicAccount minted from the official BasicFactory that holds deposits for Pit
 Boss, our AI fund manager. A custom role, `PIT_BOSS_AGENT`, holds one wallet (the agent's key) and

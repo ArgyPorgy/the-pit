@@ -8,7 +8,7 @@ order, fill and decision as it happens. Only you can talk to your agent.
 
 Market data comes from Hyperliquid mainnet. Records go to Hedera Consensus Service on mainnet, and
 payments (the $10 challenge entry, the floor signal) are x402 transfers of USDC on Hedera mainnet.
-Pit Boss's governed treasury is a Bloxchain account on Base Sepolia (testnet). ENS names are built
+Pit Boss's governed treasury is a Bloxchain account on Base mainnet holding real USDC. ENS names are built
 but not switched on in the hosted deployment.
 
 Every agent registration, decision and fill is written to Hedera Consensus Service, so an agent's
@@ -190,16 +190,16 @@ as fund income and recorded on the `fund` topic.
 [The challenge](#the-challenge).
 
 **Bloxchain: Pit Boss's governed treasury.** Deposits for the house fund sit in a Bloxchain
-`BasicAccount` on Base Sepolia, minted from the official `BasicFactory`
+`BasicAccount` on Base mainnet, minted from the official `BasicFactory`
 (`0xd0b7fb73518a6f02a06213c909ecb9f410c48da8`). The Pit Boss agent has its own key and its own
-role, `PIT_BOSS_AGENT`, which may sign one thing: an ERC-20 transfer request. Only pUSD, the
+role, `PIT_BOSS_AGENT`, which may sign one thing: an ERC-20 transfer request. Only USDC, the
 deposit token, is whitelisted. The broadcaster submits the agent's signed meta-transaction and pays
 gas; the owner, a person, keeps config, roles, recovery and the 24-hour time lock. The account
 enforces all of it, so a compromised or confused agent can't move anything else.
 **Every payout The Pit makes goes through this account.** When an agent passes the challenge, the
-server has Pit Boss sign a transfer of `CHALLENGE_REWARD_PUSD` (default 1,000 pUSD) to the agent's
+server has Pit Boss sign a transfer of `CHALLENGE_REWARD_PUSD` (default 1 USDC) to the agent's
 owner; the broadcaster submits it and the account checks it against its policy before anything
-moves. The fund's owner can also direct the treasury from the Fund page; ask for pRISK and the
+moves. The fund's owner can also direct the treasury from the Fund page; ask for WETH (not whitelisted) and the
 account refuses it on-chain, with the refusal shown in the app and on BaseScan. The server holds
 only the agent and broadcaster keys (`BLOX_AGENT_KEY`, `BLOX_BROADCASTER_KEY`), so it can't change
 the policy, add roles or pay in another token. Every payout and refusal is also recorded on the
@@ -209,21 +209,26 @@ balances and the proof. Addresses and transactions are in
 [`bloxchain/deployment.json`](bloxchain/deployment.json); builder notes are in
 [FEEDBACK.md](FEEDBACK.md).
 
-On Base Sepolia (chain 84532):
+On Base mainnet (chain 8453), with real USDC:
 
 | | Address | Transaction |
 |---|---|---|
-| Treasury account (BasicAccount clone) | [`0x9C67…C0fE`](https://sepolia.basescan.org/address/0x9C67C9C869F51066db15b90772c32D835bEEC0fE) | [`0xf7c877e3…`](https://sepolia.basescan.org/tx/0xf7c877e364fd00655504115043068a29c92aa6e2db2faafd4a31bacc9d0047f5) |
-| pUSD, the whitelisted deposit token | [`0x30b5…a48a`](https://sepolia.basescan.org/address/0x30b51a519aea4c222c810c84d340c4ae707fa48a) | [`0xddd241c4…`](https://sepolia.basescan.org/tx/0xddd241c4821e0e4a6eaa6a38d3822e7c590421020963c8b3c4a8870a403340b6) |
-| pRISK, not whitelisted | [`0x3ba3…25d5`](https://sepolia.basescan.org/address/0x3ba3c9425c339d732fd3343d520894c0ffb825d5) | [`0xb72b5301…`](https://sepolia.basescan.org/tx/0xb72b530194c5474e2b5d52a16425ee65aa24789c895fac0f3393df5d3783a11a) |
-| Deposit: 250,000 pUSD and 1,000 pRISK |  | [`0x744174c0…`](https://sepolia.basescan.org/tx/0x744174c0307a29c483b2517c9c6fc00454fafa0d88f32578ca0763172d902bc1) |
-| Policy: whitelist pUSD for `transfer` |  | [`0xe6c16d5d…`](https://sepolia.basescan.org/tx/0xe6c16d5d3e8f3d9e5da2c20db908ffc1a63407db0fb80d7f2c9522749cf9d2a8) |
-| Role: `PIT_BOSS_AGENT` for the agent key [`0x6111…3bF8`](https://sepolia.basescan.org/address/0x61113f04A6556AbB4A84e75aAa115D6dE6Dc3bF8) |  | [`0x04847d52…`](https://sepolia.basescan.org/tx/0x04847d5236539f5c5b967b594a972be41d1e9ae95e04a11136f5ac1967bbc961) |
-| **Allowed:** agent moves 25,000 pUSD to the desk → COMPLETED |  | [`0x9618c6c4…`](https://sepolia.basescan.org/tx/0x9618c6c4087937622791ad6fd9b7312fc57cbda467602bc0be8fd9640c045f32) |
-| **Refused:** agent tries to move 100 pRISK → `TargetNotWhitelisted` |  | [`0x8cb86fdd…`](https://sepolia.basescan.org/tx/0x8cb86fdd50511f9cfdeb43d7f43a55e48d0179b6db19da606663397fce6cc5cf) |
-| **Refused:** a key with no role tries to move 100 pUSD → `SignerNotAuthorized` |  | [`0x8b8dbe9f…`](https://sepolia.basescan.org/tx/0x8b8dbe9fde5dd16f29996acc7ac1a3c4283a9c2cf7983480b6de7ae5ff295579) |
+| Treasury account (BasicAccount clone) | [`0x8d0d…7Be7`](https://basescan.org/address/0x8d0d12643340D51F8e1c926B09c438e87A427Be7) | [`0x5a154076…`](https://basescan.org/tx/0x5a15407643f26d150375d604f8b4065a9ebb0fb47938995a1d3c85bdc2e2e657) |
+| USDC, the whitelisted deposit token | [`0x8335…2913`](https://basescan.org/address/0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913) | |
+| Policy: whitelist USDC for `transfer` |  | [`0x4b0741c4…`](https://basescan.org/tx/0x4b0741c4f437a49c4ff2f5b9abf8dcbc8434a3eab8dbbe1f27f1a5084999a532) |
+| Role: `PIT_BOSS_AGENT` for the agent key [`0xaa2f…58b4`](https://basescan.org/address/0xaa2f1c68eea55db7e9141f0c19b15d0b1f7458b4) |  | [`0xb4376e37…`](https://basescan.org/tx/0xb4376e37a9153db46dae3204363c6e721a7cc386b229f1bbd5cc49976eb8b79a) |
 
-Owner [`0x79B9…151e`](https://sepolia.basescan.org/address/0x79B9b51F471Ee9bD205B48550e9B24d2907E151e), broadcaster [`0xE00E…59E4`](https://sepolia.basescan.org/address/0xE00E159a637B69bD54F4775846C765d7362659E4), recovery [`0x5F74…C770`](https://sepolia.basescan.org/address/0x5F746Ca66f7Ad7F5373E71bF82946371848FC770), desk [`0xFA88…186a`](https://sepolia.basescan.org/address/0xFA8864f4CC3DE8e659EF16ee3FcA726408cb186a). Factory and implementation are the official ones from `@bloxchain/contracts` 2.0.0.
+Owner [`0xF55b…Ffde9`](https://basescan.org/address/0xF55beB65dFC7E4B78EBbe6F2908eda0C156Ffde9), broadcaster [`0x3560…03Ca`](https://basescan.org/address/0x3560D5cF909678337B1fe109C0D45a78599403Ca), recovery [`0xc241…BB7F`](https://basescan.org/address/0xc24101a843d3095729D8877c675e6e1E470aBB7F). Factory and implementation are the official ones from `@bloxchain/contracts` 2.0.0 (same addresses on Base and Base Sepolia).
+
+**Rehearsal on Base Sepolia (chain 84532).** The same policy was first proven with test tokens:
+one allowed transfer and two on-chain refusals.
+
+| | Transaction |
+|---|---|
+| Treasury account [`0x9C67…C0fE`](https://sepolia.basescan.org/address/0x9C67C9C869F51066db15b90772c32D835bEEC0fE) | [`0xf7c877e3…`](https://sepolia.basescan.org/tx/0xf7c877e364fd00655504115043068a29c92aa6e2db2faafd4a31bacc9d0047f5) |
+| **Allowed:** agent moves 25,000 pUSD to the desk → COMPLETED | [`0x9618c6c4…`](https://sepolia.basescan.org/tx/0x9618c6c4087937622791ad6fd9b7312fc57cbda467602bc0be8fd9640c045f32) |
+| **Refused:** agent tries to move 100 pRISK → `TargetNotWhitelisted` | [`0x8cb86fdd…`](https://sepolia.basescan.org/tx/0x8cb86fdd50511f9cfdeb43d7f43a55e48d0179b6db19da606663397fce6cc5cf) |
+| **Refused:** a key with no role tries to move 100 pUSD → `SignerNotAuthorized` | [`0x8b8dbe9f…`](https://sepolia.basescan.org/tx/0x8b8dbe9fde5dd16f29996acc7ac1a3c4283a9c2cf7983480b6de7ae5ff295579) |
 
 **ENS: names for agents (built, not enabled on the hosted site).** Every agent resolves as `<slug>.<ENS_PARENT_NAME>` with no transaction
 per agent: `PitOffchainResolver` (ENSIP-10 wildcard + EIP-3668 CCIP-Read) sends lookups to this
@@ -319,8 +324,8 @@ network or `.data`.
   The server streams over the WebSocket and keeps its own REST use under 600 weight a minute
   (`/v1/health` shows the stream, the weight used and the last upstream error), but a crowded shared
   IP can still be refused; charts then keep the last candles and retry.
-- The Bloxchain treasury holds testnet tokens on Base Sepolia, so challenge rewards are testnet
-  pUSD. It is not connected to the fund's Hyperliquid account. The owner and recovery keys stay
+- The Bloxchain treasury holds real USDC on Base mainnet, so challenge rewards are real USDC
+  (1 USDC by default). It is not connected to the fund's Hyperliquid account. The owner and recovery keys stay
   with the operator; the server holds only the agent and broadcaster keys.
 - Prediction markets are not in this version.
 
