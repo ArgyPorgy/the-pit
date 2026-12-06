@@ -1,4 +1,4 @@
-import { config, fundLlmBlocker, liveBlocker } from './config';
+import { config, fundLlmBlocker, liveBlocker, storageInfo } from './config';
 import { openDb } from './db';
 import { MarketData } from './market';
 import { Hcs } from './hcs';
@@ -79,6 +79,9 @@ async function main() {
   log.info(`markets ${market.coins().join(', ')} from Hyperliquid; agents start with $${config.AGENT_START_EQUITY.toLocaleString('en-US')} paper`);
   log.info(`Hedera ${hcs.enabled ? `publishing to ${config.HEDERA_NETWORK}` : 'not configured: records are hash-chained locally and will publish once HEDERA_* is set'}`);
   log.info(`fund ${config.FUND_NAME}: ${liveBlocker() ? `waiting, real money only (${liveBlocker()})` : 'LIVE on Hyperliquid ' + config.HL_NETWORK}${fundLlmBlocker() ? `, paused (${fundLlmBlocker()})` : ''}`);
+  const storage = storageInfo();
+  if (storage.warning) log.warn(storage.warning);
+  else log.info(`data in ${storage.dataDir}${storage.persistent ? ' (persistent disk)' : ''}`);
   log.info(`x402 signal ${payments ? `on ${config.payments.network} at $${config.SIGNAL_PRICE_USD}` : 'off'}; ENS ${ens.enabled ? `*.${config.ENS_PARENT_NAME} (signer ${ens.signerAddress})` : 'off'}`);
 
   let closing = false;

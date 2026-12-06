@@ -18,7 +18,7 @@ import type { Auth } from './auth';
 import type { EnsGateway } from './ens';
 import type { Payments } from './payments';
 import type { News } from './news';
-import { config } from './config';
+import { config, storageInfo } from './config';
 import { HttpError, RateLimiter, badRequest, bus, logger, newId, notFound, now, type BusEvent } from './util';
 import { sig } from './indicators';
 
@@ -96,7 +96,7 @@ export async function buildApi(s: Services) {
   // System
   // ------------------------------------------------------------------------------------------
 
-  app.get('/v1/health', async () => ({ ok: s.market.status().ok, market: s.market.status(), hedera: s.hcs.enabled, uptimeSec: Math.round((now() - s.startedAt) / 1000) }));
+  app.get('/v1/health', async () => ({ ok: s.market.status().ok, market: s.market.status(), hedera: s.hcs.enabled, storage: storageInfo(), uptimeSec: Math.round((now() - s.startedAt) / 1000) }));
 
   app.get('/v1/config', async () => ({
     publicUrl: config.publicUrl,
