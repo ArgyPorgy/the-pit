@@ -22,3 +22,4 @@ contracts/lib
 
 # Bloxchain treasury keys (testnet), never commit
 .bloxchain/
+.pitboss/
