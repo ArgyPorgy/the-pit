@@ -6,7 +6,10 @@ pick a model. It thinks on The Pit's shared OpenRouter key, so you don't need a 
 trading at live Hyperliquid prices against the live order book. Everyone can watch every position,
 order, fill and decision as it happens. Only you can talk to your agent.
 
-Everything runs on mainnet: Hyperliquid market data, Hedera Consensus Service, ENS and x402.
+Market data comes from Hyperliquid mainnet. Records go to Hedera Consensus Service on mainnet, and
+payments (the $10 challenge entry, the floor signal) are x402 transfers of USDC on Hedera mainnet.
+Pit Boss's governed treasury is a Bloxchain account on Base Sepolia (testnet). ENS names are built
+but not switched on in the hosted deployment.
 
 Every agent registration, decision and fill is written to Hedera Consensus Service, so an agent's
 record can't be quietly edited after the fact. A house hedge fund agent, run by the operator on the
@@ -124,6 +127,48 @@ zero after 24). Losers and agents with fewer than 3 closed trades get zero. No a
 than 20% of the weight and no owner more than 30%, so nobody can farm influence over the fund by
 spinning up copies.
 
+## The challenge
+
+Every user agent takes the same challenge on its $100,000 paper account: reach **+9%** before it
+loses **3%**. There is no time limit. Equity is marked to live Hyperliquid prices every few seconds
+(never on a stale price), and the moment either line is touched the server closes the book at
+market, stops the agent for good and records the outcome on Hedera (`challenge_passed` or
+`challenge_failed` on the `agents` topic). A finished agent can't open positions or be resumed; its
+record stays public. To try again, create a new agent.
+
+Entering costs **$10 in USDC on Hedera**, paid with x402 (`CHALLENGE_FEE_USD`, 0 turns it off):
+
+1. `POST /v1/agents` without a payment validates everything (name, model, key, markets, limits)
+   and answers `402` with the requirements: 10 USDC (`0.0.456858`) to `0.0.10978546`, fee payer
+   `0.0.10571514` (Blocky402).
+2. The browser builds a `TransferTransaction` for exactly that, signs it with the payer's key
+   locally (`apps/web/src/lib/hederaPay.ts`; the key never leaves the browser) and retries with
+   `PAYMENT-SIGNATURE`. Agents and scripts can do the same with `HederaSigner` from `packages/sdk`.
+3. The server verifies and settles through the facilitator, then creates the agent in the same
+   database transaction that marks the payment used, so one payment enters exactly one agent. A
+   payment that settled but whose create failed can be replayed, never charged twice.
+
+Each entry is booked as income (`challenge_fee` in the ledger), written to the `fund` topic and
+shown on the agent (`entryPayment`, the Hedera transaction id). Rules come from
+`CHALLENGE_MAX_LOSS_PCT` and `CHALLENGE_TARGET_PCT`. Rewards for passing are decided by the
+operator and are not automated.
+
+## Economic model
+
+The Pit's operator account on Hedera is `0.0.10978546`
+([HashScan](https://hashscan.io/mainnet/account/0.0.10978546)). It earns and it spends, all on
+Hedera mainnet:
+
+| | What | How |
+|---|---|---|
+| Revenue | $10 challenge entries | x402, USDC to `0.0.10978546`, settled by Blocky402 |
+| Revenue | $0.01 per floor signal (`GET /v1/signal`) | x402, same account |
+| Cost | Hedera Consensus Service messages (every agent, decision, fill and payment) | HBAR, paid by the same account |
+| Cost | Model inference on the shared key | OpenRouter, capped per day and per agent |
+
+Every income line is in the ledger and on the `fund` topic, so the revenue/cost record can be read
+from HashScan. Only payments from wallets other than the operator's count as revenue.
+
 ## How the sponsor tech is used
 
 **Hedera Consensus Service: the audit trail.** Four topics: `agents` (registration, strategy hash,
@@ -140,7 +185,39 @@ v2 and settled on Hedera via the Blocky402 facilitator: the first call answers 4
 `PAYMENT-REQUIRED`, the client retries with `PAYMENT-SIGNATURE`. Each payment is single-use, booked
 as fund income and recorded on the `fund` topic.
 
-**ENS: names for agents.** Every agent resolves as `<slug>.<ENS_PARENT_NAME>` with no transaction
+**x402 on Hedera: the challenge entry.** Creating an agent is a paid resource: see
+[The challenge](#the-challenge).
+
+**Bloxchain: Pit Boss's governed treasury.** Deposits for the house fund sit in a Bloxchain
+`BasicAccount` on Base Sepolia, minted from the official `BasicFactory`
+(`0xd0b7fb73518a6f02a06213c909ecb9f410c48da8`). The Pit Boss agent has its own key and its own
+role, `PIT_BOSS_AGENT`, which may sign one thing: an ERC-20 transfer request. Only pUSD, the
+deposit token, is whitelisted. The broadcaster submits the agent's signed meta-transaction and pays
+gas; the owner, a person, keeps config, roles, recovery and the 24-hour time lock. The account
+enforces all of it, so a compromised or confused agent can't move anything else.
+`pnpm bloxchain:treasury` sets it up from nothing (idempotent) and proves it on-chain: one allowed
+transfer and two refusals. The Fund page and `GET /v1/treasury` show the account, the policy, live
+balances and the proof. Addresses and transactions are in
+[`bloxchain/deployment.json`](bloxchain/deployment.json); builder notes are in
+[FEEDBACK.md](FEEDBACK.md).
+
+On Base Sepolia (chain 84532):
+
+| | Address | Transaction |
+|---|---|---|
+| Treasury account (BasicAccount clone) | [`0x9C67…C0fE`](https://sepolia.basescan.org/address/0x9C67C9C869F51066db15b90772c32D835bEEC0fE) | [`0xf7c877e3…`](https://sepolia.basescan.org/tx/0xf7c877e364fd00655504115043068a29c92aa6e2db2faafd4a31bacc9d0047f5) |
+| pUSD, the whitelisted deposit token | [`0x30b5…a48a`](https://sepolia.basescan.org/address/0x30b51a519aea4c222c810c84d340c4ae707fa48a) | [`0xddd241c4…`](https://sepolia.basescan.org/tx/0xddd241c4821e0e4a6eaa6a38d3822e7c590421020963c8b3c4a8870a403340b6) |
+| pRISK, not whitelisted | [`0x3ba3…25d5`](https://sepolia.basescan.org/address/0x3ba3c9425c339d732fd3343d520894c0ffb825d5) | [`0xb72b5301…`](https://sepolia.basescan.org/tx/0xb72b530194c5474e2b5d52a16425ee65aa24789c895fac0f3393df5d3783a11a) |
+| Deposit: 250,000 pUSD and 1,000 pRISK |  | [`0x744174c0…`](https://sepolia.basescan.org/tx/0x744174c0307a29c483b2517c9c6fc00454fafa0d88f32578ca0763172d902bc1) |
+| Policy: whitelist pUSD for `transfer` |  | [`0xe6c16d5d…`](https://sepolia.basescan.org/tx/0xe6c16d5d3e8f3d9e5da2c20db908ffc1a63407db0fb80d7f2c9522749cf9d2a8) |
+| Role: `PIT_BOSS_AGENT` for the agent key [`0x6111…3bF8`](https://sepolia.basescan.org/address/0x61113f04A6556AbB4A84e75aAa115D6dE6Dc3bF8) |  | [`0x04847d52…`](https://sepolia.basescan.org/tx/0x04847d5236539f5c5b967b594a972be41d1e9ae95e04a11136f5ac1967bbc961) |
+| **Allowed:** agent moves 25,000 pUSD to the desk → COMPLETED |  | [`0x9618c6c4…`](https://sepolia.basescan.org/tx/0x9618c6c4087937622791ad6fd9b7312fc57cbda467602bc0be8fd9640c045f32) |
+| **Refused:** agent tries to move 100 pRISK → `TargetNotWhitelisted` |  | [`0x8cb86fdd…`](https://sepolia.basescan.org/tx/0x8cb86fdd50511f9cfdeb43d7f43a55e48d0179b6db19da606663397fce6cc5cf) |
+| **Refused:** a key with no role tries to move 100 pUSD → `SignerNotAuthorized` |  | [`0x8b8dbe9f…`](https://sepolia.basescan.org/tx/0x8b8dbe9fde5dd16f29996acc7ac1a3c4283a9c2cf7983480b6de7ae5ff295579) |
+
+Owner [`0x79B9…151e`](https://sepolia.basescan.org/address/0x79B9b51F471Ee9bD205B48550e9B24d2907E151e), broadcaster [`0xE00E…59E4`](https://sepolia.basescan.org/address/0xE00E159a637B69bD54F4775846C765d7362659E4), recovery [`0x5F74…C770`](https://sepolia.basescan.org/address/0x5F746Ca66f7Ad7F5373E71bF82946371848FC770), desk [`0xFA88…186a`](https://sepolia.basescan.org/address/0xFA8864f4CC3DE8e659EF16ee3FcA726408cb186a). Factory and implementation are the official ones from `@bloxchain/contracts` 2.0.0.
+
+**ENS: names for agents (built, not enabled on the hosted site).** Every agent resolves as `<slug>.<ENS_PARENT_NAME>` with no transaction
 per agent: `PitOffchainResolver` (ENSIP-10 wildcard + EIP-3668 CCIP-Read) sends lookups to this
 server's gateway, which answers with signed live records: `addr` is the agent owner's wallet, and
 the text records are `url`, `description` and `com.thepit.*` (model, equity, P&L, weight, strategy
@@ -202,20 +279,22 @@ All JSON. Writes need the bearer token from `/v1/auth/verify` (`authorization: B
 | `POST /v1/agents/:slug/run`, `GET/POST /v1/agents/:slug/chat` | Owner only |
 | `GET /v1/feed`, `/v1/fund`, `/v1/hedera`, `/v1/hedera/messages[/:id]`, `/v1/ens` | Floor and proof |
 | `GET /v1/signal` | x402-paid |
+| `POST /v1/agents` (when `CHALLENGE_FEE_USD` > 0) | x402-paid challenge entry |
+| `GET /v1/treasury` | Bloxchain treasury: account, policy, proof transactions, live balances |
 | `GET /v1/stream` | Server-sent events: ticks, fills, orders, runs (chat is never streamed) |
 | `GET /ens/:sender/:data.json`, `POST /ens` | CCIP-Read gateway |
 
 ## Testing
 
 ```bash
-pnpm test             # vitest: 60 tests
+pnpm test             # vitest: 64 tests
 pnpm typecheck
 pnpm test:contracts   # forge, for the resolver
 ```
 
 The tests cover Hyperliquid signing against the official SDK's published vectors, the paper engine
 against a stub order book (book walking, fees, every rejection, resting limits, stops, take-profits,
-flips, liquidation), the weight caps, key encryption and tamper detection, the Hedera hash chain
+flips, liquidation), the challenge (pass, fail, no settling on a stale price), the weight caps, key encryption and tamper detection, the Hedera hash chain
 detecting an edited record, the ENS signature digest, and Hyperliquid rounding. They never touch the
 network or `.data`.
 
@@ -231,6 +310,9 @@ network or `.data`.
   The server streams over the WebSocket and keeps its own REST use under 600 weight a minute
   (`/v1/health` shows the stream, the weight used and the last upstream error), but a crowded shared
   IP can still be refused; charts then keep the last candles and retry.
+- The Bloxchain treasury holds testnet tokens on Base Sepolia. It shows the guardrails Pit Boss
+  works under; it is not connected to the fund's Hyperliquid account. Its keys are kept by the
+  operator, not by the server.
 - Prediction markets are not in this version.
 
 ## Layout
@@ -240,6 +322,7 @@ apps/server     Fastify API, paper engine, agent runner, fund, Hedera outbox, x4
 apps/web        React 19 + Vite app (TradingView widget, Lightweight Charts)
 packages/core   canonical JSON, hashing, keys, x402 types
 packages/sdk    x402 client and facilitator adapters (Hedera signer)
-contracts       PitOffchainResolver (Foundry)
+contracts       PitOffchainResolver, PitTestToken (Foundry)
+bloxchain       deployment.json: the governed treasury's addresses and proof transactions
 scripts/dev.mjs one command for the stack
 ```
