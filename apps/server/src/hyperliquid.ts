@@ -79,6 +79,11 @@ export function orderAction(orders: WireOrder[], grouping: 'na' | 'normalTpsl' |
 // bounded by hard limits that hold whatever the model asks for.
 // ---------------------------------------------------------------------------------------------
 
+interface SpotState {
+  balances: { coin: string; token: number; total: string; hold: string }[];
+  tokenToAvailableAfterMaintenance?: [number, string][];
+}
+
 interface ChState {
   marginSummary: { accountValue: string; totalNtlPos: string; totalMarginUsed: string };
   crossMaintenanceMarginUsed: string;
@@ -190,10 +195,37 @@ export class LiveVenue implements Venue {
     return equity;
   }
 
+  private abstraction: { mode: string; at: number } | null = null;
+
+  /** Standard accounts keep perps collateral apart; unified and portfolio-margin accounts trade on spot USDC. */
+  private async accountMode(): Promise<string> {
+    if (this.abstraction && now() - this.abstraction.at < 10 * 60_000) return this.abstraction.mode;
+    const mode = await this.info<string>({ type: 'userAbstraction', user: this.account_ }).catch(() => 'default');
+    this.abstraction = { mode: typeof mode === 'string' ? mode : 'default', at: now() };
+    return this.abstraction.mode;
+  }
+
   async account(): Promise<AccountView> {
-    const [st, orders] = await Promise.all([this.info<ChState>({ type: 'clearinghouseState', user: this.account_ }), this.info<HlOpenOrder[]>({ type: 'frontendOpenOrders', user: this.account_ })]);
+    const [st, orders, mode] = await Promise.all([
+      this.info<ChState>({ type: 'clearinghouseState', user: this.account_ }),
+      this.info<HlOpenOrder[]>({ type: 'frontendOpenOrders', user: this.account_ }),
+      this.accountMode(),
+    ]);
     void this.syncFills().catch((err) => log.debug('fill sync failed', err));
-    const equity = Number(st.marginSummary.accountValue);
+    // In a unified account the perps view reports no collateral: the USDC sits in spot and backs the
+    // perps directly. Equity is then spot USDC plus the open positions' unrealised P&L.
+    const unified = mode === 'unifiedAccount' || mode === 'portfolioMargin';
+    let spotUsdc = 0;
+    let spotAvailable = 0;
+    if (unified) {
+      const sp = await this.info<SpotState>({ type: 'spotClearinghouseState', user: this.account_ });
+      const usdc = sp.balances.find((b) => b.coin === 'USDC');
+      spotUsdc = Number(usdc?.total ?? 0);
+      const avail = sp.tokenToAvailableAfterMaintenance?.find(([t]) => t === (usdc?.token ?? 0));
+      spotAvailable = Number(avail?.[1] ?? spotUsdc - Number(usdc?.hold ?? 0));
+    }
+    const upnl = st.assetPositions.reduce((a, { position: p }) => a + Number(p.unrealizedPnl), 0);
+    const equity = unified ? spotUsdc + upnl : Number(st.marginSummary.accountValue);
     let start = Number(this.db.kvGet('fund_live_start_equity') ?? 0);
     if (!start && equity > 0) {
       start = equity;
@@ -245,7 +277,7 @@ export class LiveVenue implements Venue {
       fundingPaid: -positions.reduce((a, p) => a + p.fundingSinceOpen, 0),
       marginUsed: Number(st.marginSummary.totalMarginUsed),
       orderMargin: 0,
-      available: Number(st.withdrawable),
+      available: unified ? spotAvailable : Number(st.withdrawable),
       maintenance: Number(st.crossMaintenanceMarginUsed),
       grossNotional: gross,
       leverage: equity > 0 ? gross / equity : 0,
