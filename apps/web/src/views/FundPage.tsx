@@ -9,13 +9,15 @@ import { Badge, Card, Delta, Empty, ErrorNote, Icon, Seg, Skeleton, toast } from
 import { AgentHeader, EquityCard } from './AgentPage';
 
 interface FundStatus {
-  mode: 'paper' | 'live';
+  mode: 'waiting' | 'live';
+  /** Why it isn't trading: it trades real money only. */
+  blocker: string | null;
   liveBlocker: string | null;
   llmBlocker: string | null;
   provider: string;
   model: string;
   owner: string | null;
-  limits: { venue: string; network?: string; maxOrderUsd?: number; maxGrossUsd?: number; dailyLossLimitUsd?: number; startEquity?: number; maxLeverage: number };
+  limits: { venue: string; network: string; maxOrderUsd: number; maxGrossUsd: number; dailyLossLimitUsd: number; maxLeverage: number };
   account: Account | null;
   accountError: string | null;
   economics: { inferenceUsd: number; runs: number; signalIncomeUsd: number };
@@ -82,13 +84,13 @@ export function FundPage({ slug }: { slug: string }) {
               </Badge>
             ) : (
               <Badge kind="info">
-                <Icon name="shield" size={11} /> Paper book
+                <Icon name="shield" size={11} /> Real money only · not trading yet
               </Badge>
             )}
             {agent.isOwner && (
               <button
                 className="btn"
-                disabled={agent.status !== 'running' || agent.thinking}
+                disabled={agent.status !== 'running' || agent.thinking || !!status.blocker}
                 onClick={() =>
                   void api(`/v1/agents/${agent.slug}/run`, { method: 'POST' })
                     .then(() => toast('Check-in started'))
@@ -103,11 +105,12 @@ export function FundPage({ slug }: { slug: string }) {
       />
 
       <div className="stack" style={{ gap: 8 }}>
-        {status.llmBlocker && <div className="callout warn">Waiting for configuration: {status.llmBlocker}. Until then the fund holds its book and does not trade.</div>}
-        {status.mode === 'paper' && (
-          <div className="callout">
-            Trading a {usd(status.limits.startEquity ?? 100_000, 0)} paper book at live Hyperliquid prices. Real-money execution on Hyperliquid is built in and switched off by default ({status.liveBlocker}); the operator enables it with a funded API wallet and hard limits.
+        {status.mode === 'waiting' ? (
+          <div className="callout warn">
+            {agent.name} trades real money on Hyperliquid and nothing else: no paper book. It isn't trading yet ({status.liveBlocker}). Until the operator connects a funded Hyperliquid API wallet it doesn't think, trade or spend model budget.
           </div>
+        ) : (
+          status.blocker && <div className="callout warn">Waiting for configuration: {status.blocker}. Until then the fund holds its positions and places no new orders.</div>
         )}
         {status.accountError && <div className="callout bad">Could not read the account: {status.accountError}</div>}
       </div>
@@ -171,9 +174,15 @@ export function FundPage({ slug }: { slug: string }) {
       </div>
 
       <div className="grid cols-2 mt-16">
-        <EquityCard slug={slug} start={account?.startEquity ?? status.limits.startEquity ?? 100_000} />
+        {account ? (
+          <EquityCard slug={slug} start={account.startEquity} />
+        ) : (
+          <Card title="Equity">
+            <Empty title="No live account connected">Equity shows here from the fund's Hyperliquid account once live trading is on.</Empty>
+          </Card>
+        )}
         <Card title="Positions" sub={account ? `${account.positions.length} open` : undefined} flush>
-          {account ? <PositionsTable positions={account.positions} /> : <Empty>No account.</Empty>}
+          {account ? <PositionsTable positions={account.positions} /> : <Empty>No live account connected yet.</Empty>}
         </Card>
       </div>
 
@@ -189,7 +198,7 @@ export function FundPage({ slug }: { slug: string }) {
         </div>
         <div className="stack">
           {agent.isOwner ? (
-            <ChatPanel slug={slug} agentId={agent.id} name={agent.name} disabled={status.llmBlocker ? 'The fund model is not configured yet.' : null} />
+            <ChatPanel slug={slug} agentId={agent.id} name={agent.name} disabled={status.blocker ? `Not yet: ${status.blocker}.` : null} />
           ) : (
             <Card title="Chat">
               <div className="faint">
@@ -203,25 +212,23 @@ export function FundPage({ slug }: { slug: string }) {
           <Card title="Limits and cost">
             <dl className="kv">
               <dt>Venue</dt>
-              <dd>{status.mode === 'live' ? `Hyperliquid ${status.limits.network}` : 'Paper, live Hyperliquid prices'}</dd>
-              {status.mode === 'live' && (
+              <dd>
+                Hyperliquid {status.limits.network}, real money{status.mode === 'live' ? '' : ' (not connected yet)'}
+              </dd>
+              <dt>Max order</dt>
+              <dd>{usd(status.limits.maxOrderUsd, 0)}</dd>
+              <dt>Max gross exposure</dt>
+              <dd>{usd(status.limits.maxGrossUsd, 0)}</dd>
+              <dt>Daily loss limit</dt>
+              <dd>{usd(status.limits.dailyLossLimitUsd, 0)}</dd>
+              {status.hyperliquidAccount && (
                 <>
-                  <dt>Max order</dt>
-                  <dd>{usd(status.limits.maxOrderUsd, 0)}</dd>
-                  <dt>Max gross exposure</dt>
-                  <dd>{usd(status.limits.maxGrossUsd, 0)}</dd>
-                  <dt>Daily loss limit</dt>
-                  <dd>{usd(status.limits.dailyLossLimitUsd, 0)}</dd>
-                  {status.hyperliquidAccount && (
-                    <>
-                      <dt>Account</dt>
-                      <dd>
-                        <a href={`https://app.hyperliquid.xyz/explorer/address/${status.hyperliquidAccount}`} target="_blank" rel="noopener" className="mono">
-                          {short(status.hyperliquidAccount)} <Icon name="ext" size={10} />
-                        </a>
-                      </dd>
-                    </>
-                  )}
+                  <dt>Account</dt>
+                  <dd>
+                    <a href={`https://app.hyperliquid.xyz/explorer/address/${status.hyperliquidAccount}`} target="_blank" rel="noopener" className="mono">
+                      {short(status.hyperliquidAccount)} <Icon name="ext" size={10} />
+                    </a>
+                  </dd>
                 </>
               )}
               <dt>Max leverage</dt>

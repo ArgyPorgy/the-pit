@@ -241,7 +241,7 @@ export interface AppConfig {
   maxAgentsPerOwner: number;
   maxSteps: number;
   fees: { takerRate: number; makerRate: number };
-  fund: { slug: string; name: string; mode: 'paper' | 'live' };
+  fund: { slug: string; name: string; mode: 'waiting' | 'live' };
   hedera: { enabled: boolean; network: string; topics: { key: string; topicId: string | null; url: string | null; sent: number; total: number; pending: number; lastError: string | null }[] };
   ens: { enabled: boolean; parent: string | null; chain: string; resolver: string | null; signer: string; gateway: string; appUrl: string | null };
   payments: { enabled: boolean; network: string; priceUsd: number; asset: string; facilitator: string | null };

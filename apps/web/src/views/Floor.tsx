@@ -119,15 +119,25 @@ export function Floor({ onCreate, startEquity = 100_000 }: { onCreate: () => voi
                     </div>
                   </div>
                   <div className="right">
-                    <div className="num" style={{ fontSize: 20, fontWeight: 600 }}>
-                      {usd(fund.equity, 0)}
-                    </div>
-                    <Delta value={fund.pnlPct}>{signedPct(fund.pnlPct)}</Delta>
+                    {fund.startEquity > 0 ? (
+                      <>
+                        <div className="num" style={{ fontSize: 20, fontWeight: 600 }}>
+                          {usd(fund.equity, 0)}
+                        </div>
+                        <Delta value={fund.pnlPct}>{signedPct(fund.pnlPct)}</Delta>
+                      </>
+                    ) : (
+                      <Badge kind="outline">Real money only</Badge>
+                    )}
                   </div>
                 </div>
                 {fund.status !== 'running' && (
                   <div className="callout" style={{ fontSize: 12 }}>
-                    {fund.statusNote?.startsWith('Waiting for configuration') ? 'Not trading yet: waiting for its operator to connect the model.' : (fund.statusNote ?? 'Paused.')}
+                    {fund.statusNote?.startsWith('Waiting for configuration: it trades real money only')
+                      ? 'Not trading yet. It trades real money on Hyperliquid only, and starts once its operator connects a funded account.'
+                      : fund.statusNote?.startsWith('Waiting for configuration')
+                        ? 'Not trading yet: waiting for its operator to connect the model.'
+                        : (fund.statusNote ?? 'Paused.')}
                   </div>
                 )}
                 <div className="pos-chips">
