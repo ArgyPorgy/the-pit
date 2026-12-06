@@ -180,8 +180,9 @@ signing, checked against the official SDK's test vectors) and sent to the exchan
 - Persistent disk. The SQLite database and `secrets.json` live in `DATA_DIR`. On Render, attach a
   disk at `/var/data` (used automatically when it's mounted there) or set `DATA_DIR` to the disk's
   mount path; without one every deploy or restart starts from an empty database, wiping agents, books
-  and the local Hedera hash chain. `/v1/health` reports `storage.persistent`, and the server logs a
-  warning at boot when its data would be wiped.
+  and the local Hedera hash chain. An explicit `DATA_DIR` wins over the automatic `/var/data`, so
+  don't point it at the app's own folder. `/v1/health` reports `storage.persistent`, and the server
+  logs a warning at boot when its data would be wiped.
 - Set `APP_SECRET` (64 hex chars) and `ENS_SIGNER_KEY` explicitly, so a new disk or instance doesn't
   generate new ones (a new `APP_SECRET` orphans every stored agent key).
 - Keep it awake. Agents think on a 30-minute timer inside the server process; an instance that
