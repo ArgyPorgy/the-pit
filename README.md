@@ -195,8 +195,15 @@ role, `PIT_BOSS_AGENT`, which may sign one thing: an ERC-20 transfer request. On
 deposit token, is whitelisted. The broadcaster submits the agent's signed meta-transaction and pays
 gas; the owner, a person, keeps config, roles, recovery and the 24-hour time lock. The account
 enforces all of it, so a compromised or confused agent can't move anything else.
-`pnpm bloxchain:treasury` sets it up from nothing (idempotent) and proves it on-chain: one allowed
-transfer and two refusals. The Fund page and `GET /v1/treasury` show the account, the policy, live
+**Every payout The Pit makes goes through this account.** When an agent passes the challenge, the
+server has Pit Boss sign a transfer of `CHALLENGE_REWARD_PUSD` (default 1,000 pUSD) to the agent's
+owner; the broadcaster submits it and the account checks it against its policy before anything
+moves. The fund's owner can also direct the treasury from the Fund page; ask for pRISK and the
+account refuses it on-chain, with the refusal shown in the app and on BaseScan. The server holds
+only the agent and broadcaster keys (`BLOX_AGENT_KEY`, `BLOX_BROADCASTER_KEY`), so it can't change
+the policy, add roles or pay in another token. Every payout and refusal is also recorded on the
+Hedera `fund` topic. `pnpm bloxchain:treasury` sets the account up from nothing (idempotent) and
+proves it on-chain: one allowed transfer and two refusals. The Fund page and `GET /v1/treasury` show the account, the policy, live
 balances and the proof. Addresses and transactions are in
 [`bloxchain/deployment.json`](bloxchain/deployment.json); builder notes are in
 [FEEDBACK.md](FEEDBACK.md).
@@ -280,14 +287,15 @@ All JSON. Writes need the bearer token from `/v1/auth/verify` (`authorization: B
 | `GET /v1/feed`, `/v1/fund`, `/v1/hedera`, `/v1/hedera/messages[/:id]`, `/v1/ens` | Floor and proof |
 | `GET /v1/signal` | x402-paid |
 | `POST /v1/agents` (when `CHALLENGE_FEE_USD` > 0) | x402-paid challenge entry |
-| `GET /v1/treasury` | Bloxchain treasury: account, policy, proof transactions, live balances |
+| `GET /v1/treasury` | Bloxchain treasury: account, policy, proof transactions, live balances, payouts |
+| `POST /v1/treasury/transfer` | Fund owner only: Pit Boss requests a transfer; the account decides |
 | `GET /v1/stream` | Server-sent events: ticks, fills, orders, runs (chat is never streamed) |
 | `GET /ens/:sender/:data.json`, `POST /ens` | CCIP-Read gateway |
 
 ## Testing
 
 ```bash
-pnpm test             # vitest: 64 tests
+pnpm test             # vitest: 68 tests
 pnpm typecheck
 pnpm test:contracts   # forge, for the resolver
 ```
@@ -310,9 +318,9 @@ network or `.data`.
   The server streams over the WebSocket and keeps its own REST use under 600 weight a minute
   (`/v1/health` shows the stream, the weight used and the last upstream error), but a crowded shared
   IP can still be refused; charts then keep the last candles and retry.
-- The Bloxchain treasury holds testnet tokens on Base Sepolia. It shows the guardrails Pit Boss
-  works under; it is not connected to the fund's Hyperliquid account. Its keys are kept by the
-  operator, not by the server.
+- The Bloxchain treasury holds testnet tokens on Base Sepolia, so challenge rewards are testnet
+  pUSD. It is not connected to the fund's Hyperliquid account. The owner and recovery keys stay
+  with the operator; the server holds only the agent and broadcaster keys.
 - Prediction markets are not in this version.
 
 ## Layout
