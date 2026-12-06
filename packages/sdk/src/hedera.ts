@@ -32,7 +32,8 @@ export class HederaSigner implements PaymentSigner {
         : sdk.PrivateKey.fromStringED25519(this.privateKey);
     const client = req.network === 'hedera:mainnet' ? sdk.Client.forMainnet() : sdk.Client.forTestnet();
     const amount = BigInt(req.amount);
-    const tx = new sdk.TransferTransaction().setTransactionId(sdk.TransactionId.generate(feePayer));
+    // Five nodes, not the whole network: one signed copy per node, and the header must stay small.
+    const tx = new sdk.TransferTransaction().setTransactionId(sdk.TransactionId.generate(feePayer)).setNodeAccountIds([3, 4, 5, 6, 7].map((n) => new sdk.AccountId(n)));
     if (req.asset === '0.0.0') {
       tx.addHbarTransfer(this.accountId, sdk.Hbar.fromTinybars((-amount).toString())).addHbarTransfer(req.payTo, sdk.Hbar.fromTinybars(amount.toString()));
     } else {
