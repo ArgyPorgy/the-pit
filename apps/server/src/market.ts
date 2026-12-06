@@ -54,22 +54,65 @@ export const OI_KEEP_MS = 25 * 3600_000;
 type OiSample = [t: number, oi: number];
 
 /**
- * Hyperliquid market data over the public info endpoint (no key, read-only).
+ * Hyperliquid allows 1200 REST weight per minute per IP. Cloud hosts (Render, Railway, Fly) send
+ * many customers' traffic out of a few shared IPs, so this server keeps itself well under that and
+ * streams everything it can over the WebSocket instead, which doesn't draw on the REST budget.
+ */
+export const REST_BUDGET_PER_MIN = 600;
+const WS_PING_MS = 30_000;
+/** No message for this long and the stream counts as down: REST polling takes over. */
+const WS_FRESH_MS = 15_000;
+const SERIES_MAX = 1000;
+
+/** Hyperliquid refused or failed a request. The message is safe to show to users. */
+export class UpstreamError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
+
+interface Series {
+  candles: Candle[];
+  /** How many bars were asked for when seeding (a young market may return fewer). */
+  depth: number;
+  seededAt: number;
+  /** The stream dropped since seeding, so bars may be missing: reseed on next read. */
+  stale: boolean;
+  pending?: Promise<Candle[]>;
+}
+
+/**
+ * Hyperliquid market data, read-only and keyless.
  *
- * - allMids every ~1.5 s (weight 2) drives fills, stops and live equity.
- * - metaAndAssetCtxs every 5 s (weight 20) refreshes mark, oracle, funding and open interest.
- * - l2Book (weight 2) is fetched when an order executes, so market orders walk the real book.
- * - candleSnapshot is proxied with a short cache for charts and agent tools.
- * That is roughly 400 of Hyperliquid's 1200 weight per minute per IP, leaving room for charts.
+ * Streamed over wss://…/ws (no REST weight):
+ * - allMids drives fills, stops and live equity;
+ * - activeAssetCtx per coin carries mark, oracle, funding and open interest;
+ * - candle per coin and interval keeps chart and agent candles current once seeded.
+ * Over REST, within REST_BUDGET_PER_MIN and backing off on 429:
+ * - metaAndAssetCtxs at boot and every 5 minutes (universe, leverage limits), and every 5 s
+ *   with allMids every 1.5 s only while the stream is down;
+ * - candleSnapshot once per coin and interval to seed a series;
+ * - l2Book when an order executes, so market orders walk the real book.
  */
 export class MarketData {
   readonly info = new Map<string, MarketInfo>();
   private bookCache = new Map<string, { at: number; book: Book; pending?: Promise<Book> }>();
-  private candleCache = new Map<string, { at: number; candles: Candle[] }>();
+  private series = new Map<string, Series>();
   private lastMidsAt = 0;
   private lastCtxAt = 0;
   private failures = 0;
   private stops: (() => void)[] = [];
+  private stopped = false;
+  private ws: WebSocket | null = null;
+  private wsLastMsgAt = 0;
+  private wsAttempts = 0;
+  private restSpent: [t: number, weight: number][] = [];
+  private cooldownUntil = 0;
+  private cooldownMs = 0;
+  private lastError: { at: number; message: string } | null = null;
   /** Open interest in contracts (not USD, so price moves don't read as positioning), oldest first. */
   private oiHistory = new Map<string, OiSample[]>();
   /** Coins the server was asked to list but Hyperliquid doesn't have (or has delisted). */
@@ -77,23 +120,57 @@ export class MarketData {
 
   constructor(private apiUrl = config.HL_API_URL) {}
 
-  private async post<T>(body: unknown, timeoutMs = 8000): Promise<T> {
-    const res = await fetch(`${this.apiUrl}/info`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) throw new Error(`hyperliquid ${res.status} ${(await res.text().catch(() => '')).slice(0, 120)}`);
+  /** Weight Hyperliquid will charge for an info request (its published table). */
+  static weight(body: { type: string }, items = 0): number {
+    if (['l2Book', 'allMids', 'clearinghouseState', 'orderStatus', 'spotClearinghouseState', 'exchangeStatus'].includes(body.type)) return 2;
+    if (body.type === 'candleSnapshot') return 20 + Math.ceil(items / 60);
+    if (body.type === 'fundingHistory') return 20 + Math.ceil(items / 20);
+    return 20;
+  }
+
+  private restWeightLastMin(t = now()): number {
+    while (this.restSpent[0] && t - this.restSpent[0][0] > 60_000) this.restSpent.shift();
+    return this.restSpent.reduce((s, [, w]) => s + w, 0);
+  }
+
+  private noteError(message: string) {
+    this.lastError = { at: now(), message };
+  }
+
+  private async post<T>(body: { type: string; [k: string]: unknown }, timeoutMs = 8000, items = 0): Promise<T> {
+    const t = now();
+    if (t < this.cooldownUntil) throw new UpstreamError(`Hyperliquid is rate-limiting this server; retrying in ${Math.ceil((this.cooldownUntil - t) / 1000)}s.`, 429);
+    const weight = MarketData.weight(body, items);
+    if (this.restWeightLastMin(t) + weight > REST_BUDGET_PER_MIN) throw new UpstreamError('This server has used its Hyperliquid request budget for the minute; retrying shortly.', 429);
+    this.restSpent.push([t, weight]);
+    let res: Response;
+    try {
+      res = await fetch(`${this.apiUrl}/info`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+    } catch (err) {
+      const why = err instanceof Error && err.name === 'TimeoutError' ? 'timed out' : 'unreachable';
+      this.noteError(`${body.type}: Hyperliquid ${why}`);
+      throw new UpstreamError(`Hyperliquid is ${why} from this server right now.`);
+    }
+    if (res.status === 429) {
+      this.cooldownMs = Math.min(60_000, Math.max(5_000, this.cooldownMs * 2));
+      this.cooldownUntil = now() + this.cooldownMs;
+      this.noteError(`${body.type}: HTTP 429 (rate limited), backing off ${this.cooldownMs / 1000}s`);
+      throw new UpstreamError(`Hyperliquid is rate-limiting this server; retrying in ${this.cooldownMs / 1000}s.`, 429);
+    }
+    if (!res.ok) {
+      const text = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 120);
+      this.noteError(`${body.type}: HTTP ${res.status} ${text}`);
+      throw new UpstreamError(`Hyperliquid answered HTTP ${res.status}.`, res.status);
+    }
+    this.cooldownMs = 0;
     return (await res.json()) as T;
   }
 
-  /** Loads the universe and the first prices. Throws if Hyperliquid is unreachable at boot. */
+  /** Loads the universe and the first prices, then streams. Throws if Hyperliquid is unreachable at boot. */
   async start() {
     await this.refreshCtx();
     await this.refreshMids();
     const loop = (name: string, ms: number, fn: () => Promise<void>) => {
-      let stopped = false;
       let timer: NodeJS.Timeout;
       const run = async () => {
         try {
@@ -103,20 +180,124 @@ export class MarketData {
           this.failures++;
           if (this.failures === 1 || this.failures % 20 === 0) log.warn(`${name} failed (${this.failures}x)`, err instanceof Error ? err.message : err);
         }
-        if (!stopped) timer = setTimeout(run, ms);
+        if (!this.stopped) timer = setTimeout(run, ms);
       };
       timer = setTimeout(run, ms);
-      this.stops.push(() => {
-        stopped = true;
-        clearTimeout(timer);
-      });
+      this.stops.push(() => clearTimeout(timer));
     };
-    loop('allMids', 1500, () => this.refreshMids());
-    loop('assetCtxs', 5000, () => this.refreshCtx());
+    // REST only fills in while the stream is down, plus a slow refresh of the universe and limits.
+    loop('allMids', 1500, async () => {
+      if (!this.streaming()) await this.refreshMids();
+    });
+    loop('assetCtxs', 5000, async () => {
+      if (!this.streaming() || now() - this.lastCtxAt > 5 * 60_000) await this.refreshCtx();
+    });
+    this.connect();
   }
 
   stop() {
+    this.stopped = true;
     for (const s of this.stops) s();
+    this.ws?.close();
+    this.ws = null;
+  }
+
+  /** True while the WebSocket is open and delivering. */
+  streaming(t = now()): boolean {
+    return !!this.ws && this.ws.readyState === WebSocket.OPEN && t - this.wsLastMsgAt < WS_FRESH_MS;
+  }
+
+  private connect() {
+    if (this.stopped || typeof WebSocket === 'undefined') return;
+    const url = this.apiUrl.replace(/^http/, 'ws').replace(/\/+$/, '') + '/ws';
+    const ws = new WebSocket(url);
+    this.ws = ws;
+    let ping: NodeJS.Timeout | undefined;
+    let watchdog: NodeJS.Timeout | undefined;
+    ws.onopen = () => {
+      this.wsAttempts = 0;
+      this.wsLastMsgAt = now();
+      this.subscribe({ type: 'allMids' });
+      for (const coin of this.coins()) this.subscribe({ type: 'activeAssetCtx', coin });
+      for (const key of this.series.keys()) {
+        const [coin = '', interval = ''] = key.split(':');
+        this.subscribe({ type: 'candle', coin, interval });
+      }
+      ping = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send('{"method":"ping"}'), WS_PING_MS);
+      watchdog = setInterval(() => now() - this.wsLastMsgAt > 2 * WS_PING_MS && ws.close(), WS_PING_MS);
+      log.info(`streaming Hyperliquid over ${url}`);
+    };
+    ws.onmessage = (ev) => {
+      try {
+        this.onStream(JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data)));
+      } catch {
+        // a malformed frame is skipped; the next one carries fresh state
+      }
+    };
+    ws.onerror = () => this.noteError('WebSocket error');
+    ws.onclose = () => {
+      clearInterval(ping);
+      clearInterval(watchdog);
+      if (this.ws !== ws) return;
+      this.ws = null;
+      for (const s of this.series.values()) s.stale = true;
+      if (this.stopped) return;
+      const wait = Math.min(30_000, 1000 * 2 ** this.wsAttempts++);
+      if (this.wsAttempts === 1 || this.wsAttempts % 10 === 0) log.warn(`Hyperliquid stream closed; reconnecting in ${wait / 1000}s (REST covers prices meanwhile)`);
+      const timer = setTimeout(() => this.connect(), wait);
+      this.stops.push(() => clearTimeout(timer));
+    };
+  }
+
+  private subscribe(subscription: Record<string, string>) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ method: 'subscribe', subscription }));
+  }
+
+  /** Applies one stream message. Public so tests can feed it without a socket. */
+  onStream(msg: { channel?: string; data?: unknown }, t = now()) {
+    this.wsLastMsgAt = t;
+    const str = (v: unknown) => (typeof v === 'string' && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+    if (msg.channel === 'allMids') {
+      const mids = (msg.data as { mids?: Record<string, string> })?.mids ?? {};
+      const changed: Record<string, number> = {};
+      for (const [coin, m] of this.info) {
+        const v = str(mids[coin]);
+        if (v && v > 0) {
+          m.mid = v;
+          m.updatedAt = t;
+          changed[coin] = v;
+        }
+      }
+      this.lastMidsAt = t;
+      if (Object.keys(changed).length) bus.publish({ type: 'tick', data: { ts: t, mids: changed } });
+    } else if (msg.channel === 'activeAssetCtx') {
+      const { coin, ctx } = (msg.data ?? {}) as { coin?: string; ctx?: Record<string, unknown> };
+      const m = coin ? this.info.get(coin) : undefined;
+      if (!m || !ctx) return;
+      m.mark = str(ctx.markPx) ?? m.mark;
+      m.oracle = str(ctx.oraclePx) ?? m.oracle;
+      m.funding = str(ctx.funding) ?? m.funding;
+      m.openInterest = str(ctx.openInterest) ?? m.openInterest;
+      m.prevDayPx = str(ctx.prevDayPx) ?? m.prevDayPx;
+      m.dayNtlVlm = str(ctx.dayNtlVlm) ?? m.dayNtlVlm;
+      m.premium = str(ctx.premium) ?? m.premium;
+      const mid = str(ctx.midPx);
+      if (mid && mid > 0) m.mid = mid;
+      m.updatedAt = t;
+      if (m.openInterest && m.openInterest > 0) this.sampleOi(m.coin, t, m.openInterest);
+    } else if (msg.channel === 'candle') {
+      for (const k of (Array.isArray(msg.data) ? msg.data : [msg.data]) as { t: number; s: string; i: string; o: string; h: string; l: string; c: string; v: string; n: number }[]) {
+        const s = k && this.series.get(`${k.s}:${k.i}`);
+        if (!s) continue;
+        const bar = { t: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +k.v, n: k.n };
+        if (![bar.t, bar.o, bar.h, bar.l, bar.c].every(Number.isFinite)) continue;
+        const last = s.candles[s.candles.length - 1];
+        if (!last || bar.t > last.t) {
+          s.candles.push(bar);
+          if (s.candles.length > SERIES_MAX) s.candles.shift();
+        } else if (bar.t === last.t) s.candles[s.candles.length - 1] = bar;
+      }
+    }
   }
 
   async refreshCtx() {
@@ -238,8 +419,20 @@ export class MarketData {
   }
 
   status() {
-    const age = now() - this.lastMidsAt;
-    return { ok: age < STALE_MS, lastUpdate: this.lastMidsAt, ageMs: age, source: 'hyperliquid', apiUrl: this.apiUrl };
+    const t = now();
+    const age = t - this.lastMidsAt;
+    return {
+      ok: age < STALE_MS,
+      lastUpdate: this.lastMidsAt,
+      ageMs: age,
+      source: 'hyperliquid',
+      apiUrl: this.apiUrl,
+      stream: this.streaming(t) ? 'websocket' : 'rest',
+      restWeightLastMin: this.restWeightLastMin(t),
+      restBudgetPerMin: REST_BUDGET_PER_MIN,
+      backoffUntil: this.cooldownUntil > t ? this.cooldownUntil : null,
+      lastError: this.lastError,
+    };
   }
 
   snapshot() {
@@ -289,25 +482,53 @@ export class MarketData {
 
   /** The funding rate Hyperliquid actually settled at the top of `hourMs`, or null if not published yet. */
   async settledFunding(coin: string, hourMs: number): Promise<number | null> {
-    const rows = await this.post<{ coin: string; fundingRate: string; time: number }[]>({ type: 'fundingHistory', coin, startTime: hourMs - 60_000, endTime: hourMs + 10 * 60_000 }, 8000);
+    const rows = await this.post<{ coin: string; fundingRate: string; time: number }[]>({ type: 'fundingHistory', coin, startTime: hourMs - 60_000, endTime: hourMs + 10 * 60_000 }, 8000, 1);
     const hit = rows.find((r) => r.time >= hourMs - 60_000 && r.time < hourMs + 10 * 60_000);
     return hit ? Number(hit.fundingRate) : null;
   }
 
+  /**
+   * Recent candles. The first read of a coin and interval seeds a series over REST and subscribes
+   * to it on the stream, which keeps it current from then on. If Hyperliquid refuses a reseed, the
+   * last good series is served rather than nothing.
+   */
   async candles(coin: string, interval: Interval, limit = 300): Promise<Candle[]> {
     if (!this.info.has(coin)) throw new Error(`unknown market ${coin}`);
-    const n = Math.min(Math.max(10, Math.floor(limit)), 1000);
-    const key = `${coin}:${interval}:${n}`;
+    const n = Math.min(Math.max(10, Math.floor(limit)), SERIES_MAX);
+    const key = `${coin}:${interval}`;
+    const s = this.series.get(key);
     const ttl = interval === '1m' ? 5_000 : interval === '5m' ? 15_000 : 30_000;
-    const c = this.candleCache.get(key);
-    if (c && now() - c.at < ttl) return c.candles;
-    const endTime = now();
-    const startTime = endTime - INTERVAL_MS[interval] * (n + 1);
-    const raw = await this.post<{ t: number; o: string; h: string; l: string; c: string; v: string; n: number }[]>({ type: 'candleSnapshot', req: { coin, interval, startTime, endTime } }, 8000);
-    const candles = raw.map((k) => ({ t: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +k.v, n: k.n })).slice(-n);
-    this.candleCache.set(key, { at: now(), candles });
-    if (this.candleCache.size > 200) this.candleCache.delete(this.candleCache.keys().next().value!);
-    return candles;
+    const current = s && !s.stale && s.depth >= n && (this.streaming() || now() - s.seededAt < ttl);
+    if (current) return s.candles.slice(-n);
+    try {
+      return (await this.seed(coin, interval, Math.max(n, 500))).slice(-n);
+    } catch (err) {
+      if (s?.candles.length) return s.candles.slice(-n);
+      throw err;
+    }
+  }
+
+  private seed(coin: string, interval: Interval, depth: number): Promise<Candle[]> {
+    const key = `${coin}:${interval}`;
+    const prev = this.series.get(key);
+    if (prev?.pending) return prev.pending;
+    // Subscribe first so no bar is missed between the snapshot and the stream picking up.
+    if (!prev) this.subscribe({ type: 'candle', coin, interval });
+    const pending = (async () => {
+      const endTime = now();
+      const startTime = endTime - INTERVAL_MS[interval] * (depth + 1);
+      const raw = await this.post<{ t: number; o: string; h: string; l: string; c: string; v: string; n: number }[]>({ type: 'candleSnapshot', req: { coin, interval, startTime, endTime } }, 8000, depth);
+      const candles = raw.map((k) => ({ t: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +k.v, n: k.n })).slice(-SERIES_MAX);
+      this.series.set(key, { candles, depth, seededAt: now(), stale: false });
+      return candles;
+    })();
+    if (prev) prev.pending = pending;
+    else this.series.set(key, { candles: [], depth: 0, seededAt: 0, stale: true, pending });
+    return pending.finally(() => {
+      const cur = this.series.get(key);
+      if (cur?.pending === pending) delete cur.pending;
+      if (cur && !cur.candles.length && !cur.seededAt) this.series.delete(key);
+    });
   }
 }
 
