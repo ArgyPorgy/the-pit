@@ -22,6 +22,7 @@ import { config, storageInfo } from './config';
 import { challengeRules } from './challenge';
 import { HttpError, RateLimiter, badRequest, bus, logger, newId, notFound, now, type BusEvent } from './util';
 import { sig } from './indicators';
+import { HEADER_PAYMENT_LEGACY, HEADER_PAYMENT_SIGNATURE } from '@pit/core';
 
 const log = logger('api');
 
@@ -43,6 +44,8 @@ export interface Services {
 
 const ipLimiter = new RateLimiter(900, 15);
 const createLimiter = new RateLimiter(6, 6 / 3600);
+// Unpaid create requests only validate and answer 402; they get their own, looser bucket.
+const probeLimiter = new RateLimiter(30, 30 / 3600);
 const chatLimiter = new RateLimiter(20, 20 / 600);
 const authLimiter = new RateLimiter(30, 30 / 600);
 
@@ -123,7 +126,7 @@ export async function buildApi(s: Services) {
     fund: { slug: s.fund.slug, name: config.FUND_NAME, mode: s.fund.mode },
     hedera: s.hcs.stats(),
     ens: s.ens.info(),
-    payments: { enabled: !!s.payments, network: config.payments.network, priceUsd: config.SIGNAL_PRICE_USD, asset: config.payments.asset, facilitator: config.payments.enabled ? config.payments.facilitatorUrl : null },
+    payments: { enabled: !!s.payments, network: config.payments.network, priceUsd: config.SIGNAL_PRICE_USD, asset: config.payments.asset, decimals: config.payments.decimals, assetUsdPrice: config.payments.assetUsdPrice, payTo: config.payments.payTo, facilitator: config.payments.enabled ? config.payments.facilitatorUrl : null },
     challenge: { ...challengeRules(), feeEnabled: !!s.payments && config.CHALLENGE_FEE_USD > 0 },
     killSwitch: !!config.KILL_SWITCH,
   }));
@@ -194,11 +197,43 @@ export async function buildApi(s: Services) {
     return { agents: board.map((r) => ({ ...r, thinking: s.agents.isRunning(r.id), ens: config.ENS_PARENT_NAME ? `${r.slug}.${config.ENS_PARENT_NAME}` : null })) };
   });
 
+  // Creating an agent enters it in the challenge. With x402 on, that costs CHALLENGE_FEE_USD,
+  // paid to the payTo account as an x402 transfer: the first request validates the agent and
+  // answers 402 with the requirements, the retry carries the signed payment.
   app.post('/v1/agents', async (req, reply) => {
     const owner = s.auth.require(req);
-    if (createLimiter.take(owner) || createLimiter.take(`ip:${req.ip}`)) return reply.code(429).send({ error: { code: 'rate_limited', message: 'You are creating agents too quickly. Try again later.' } });
+    const fee = s.payments && config.CHALLENGE_FEE_USD > 0 ? config.CHALLENGE_FEE_USD : 0;
+    const paying = !!(req.headers[HEADER_PAYMENT_SIGNATURE] ?? req.headers[HEADER_PAYMENT_LEGACY]);
+    const limiter = fee && !paying ? probeLimiter : createLimiter;
+    if (limiter.take(owner) || limiter.take(`ip:${req.ip}`)) return reply.code(429).send({ error: { code: 'rate_limited', message: 'You are creating agents too quickly. Try again later.' } });
     const body = parse(CreateBody, req.body);
-    const row = await s.agents.create(owner, body);
+    const pay = fee
+      ? async () => {
+          const p = s.payments!;
+          const charge = await p.charge(req, reply, {
+            amount: p.usdToAtomic(fee),
+            description: `The Pit challenge entry: one agent with a ${config.AGENT_START_EQUITY.toLocaleString('en-US')} USD paper account; pass +${config.CHALLENGE_TARGET_PCT}% before -${config.CHALLENGE_MAX_LOSS_PCT}%`,
+            purpose: 'challenge',
+            agentId: 'challenge',
+            resourcePath: '/v1/agents',
+          });
+          if (!charge) return null;
+          if (charge.consumedBy) throw new HttpError(409, 'payment_consumed', 'This payment already entered another agent. Sign a new one.');
+          return {
+            ref: charge.tx,
+            commit: (agentId: string) => {
+              p.consume(charge.paymentId, agentId);
+              s.db.run(
+                "INSERT INTO ledger_entries(id, ts, kind, category, amount_usd, note, ref) VALUES (?, ?, 'income', 'challenge_fee', ?, ?, ?)",
+                newId('led'), now(), p.atomicToUsd(charge.amount), `challenge entry for ${agentId} from ${charge.payer}`, charge.tx,
+              );
+              s.hcs.enqueue('fund', 'challenge', agentId, { event: 'challenge_fee', agentId, payer: charge.payer, amountUsd: fee, tx: charge.tx });
+            },
+          };
+        }
+      : undefined;
+    const row = await s.agents.create(owner, body, pay);
+    if (!row) return reply;
     return reply.code(201).send({ agent: s.agents.view(row, owner) });
   });
 

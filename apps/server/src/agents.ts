@@ -67,6 +67,14 @@ export function slugify(name: string) {
 
 const truncate = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
+/** A settled entry fee, waiting to be tied to the agent it pays for. */
+export interface EntryPayment {
+  /** The settlement transaction id. */
+  ref: string;
+  /** Runs inside the insert's transaction. */
+  commit: (agentId: string) => void;
+}
+
 export class Agents {
   private running = new Set<string>();
   private chatQueued = new Set<string>();
@@ -175,7 +183,12 @@ export class Agents {
     return model;
   }
 
-  async create(ownerRaw: string, i: CreateAgentInput): Promise<AgentRow> {
+  /**
+   * Creates a user agent. With `pay`, the entry fee is charged only after every check passes; `pay`
+   * returns null when it has answered the request itself (HTTP 402), and its `commit` runs inside
+   * the same transaction as the insert, so a payment pays for exactly one agent.
+   */
+  async create(ownerRaw: string, i: CreateAgentInput, pay?: () => Promise<EntryPayment | null>): Promise<AgentRow | null> {
     const owner = ownerRaw.toLowerCase();
     const name = String(i.name ?? '').trim().replace(/\s+/g, ' ');
     if (!/^[\p{L}\p{N}][\p{L}\p{N} _.-]{2,31}$/u.test(name)) throw badRequest('bad_name', 'Names are 3 to 32 letters, digits, spaces, dots, dashes or underscores.');
@@ -183,18 +196,21 @@ export class Agents {
     this.validateCommon(input);
     const key = i.apiKey?.trim() || null;
     const intervalMin = config.AGENT_INTERVAL_MIN;
-    const count = this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM agents WHERE owner_address = ? AND status != 'deleted' AND kind = 'user'", owner)!.n;
-    if (count >= config.MAX_AGENTS_PER_OWNER) throw conflict('too_many_agents', `One wallet can run at most ${config.MAX_AGENTS_PER_OWNER} agents. Delete one first.`);
+    // Finished challenges don't count: a failed agent's owner can start again right away.
+    const count = this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM agents WHERE owner_address = ? AND status != 'deleted' AND kind = 'user' AND challenge = 'active'", owner)!.n;
+    if (count >= config.MAX_AGENTS_PER_OWNER) throw conflict('too_many_agents', `One wallet can run at most ${config.MAX_AGENTS_PER_OWNER} agents in the challenge at once.`);
     const total = this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM agents WHERE status != 'deleted'")!.n;
     if (total >= MAX_AGENTS_TOTAL) throw conflict('floor_full', 'The floor is full right now.');
     if (!key) {
-      const shared = this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM agents WHERE kind = 'user' AND status != 'deleted' AND key_enc IS NULL")!.n;
+      const shared = this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM agents WHERE kind = 'user' AND status != 'deleted' AND key_enc IS NULL AND challenge = 'active'")!.n;
       if (shared >= config.HOUSE_MAX_AGENTS) throw conflict('shared_key_full', `The shared key already runs ${config.HOUSE_MAX_AGENTS} agents. Add your own OpenRouter key to join.`);
     }
 
     const model = await this.checkModel(i.model, key);
     const strategy = i.strategy.trim();
     const markets = [...new Set(input.markets.map((c) => c.toUpperCase()))];
+    const paid = pay ? await pay() : null;
+    if (pay && !paid) return null;
     const id = newId('agt');
     const t = now();
     const row = this.db.tx(() => {
@@ -206,9 +222,14 @@ export class Agents {
         key ? sealSecret(key, id) : null, key ? keyHint(key) : null, JSON.stringify(markets), input.maxLeverage, intervalMin, t + 5_000, t,
       );
       this.paper.openAccount(id, config.AGENT_START_EQUITY);
+      if (paid) {
+        paid.commit(id);
+        this.db.run('UPDATE agents SET entry_payment = ? WHERE id = ?', paid.ref, id);
+      }
       this.hcs.enqueue('agents', 'agent', id, {
         event: 'created', agent: slug, name, owner, model: model.id, strategyHash: sha256(strategy), strategy: i.strategyPublic === false ? null : strategy,
         markets, maxLeverage: input.maxLeverage, intervalMin, startEquity: config.AGENT_START_EQUITY, venue: 'paper', key: key ? 'own' : 'shared',
+        challenge: { maxLossPct: config.CHALLENGE_MAX_LOSS_PCT, targetPct: config.CHALLENGE_TARGET_PCT }, entryPayment: paid?.ref ?? null,
       });
       return this.db.get<AgentRow>('SELECT * FROM agents WHERE id = ?', id)!;
     });
