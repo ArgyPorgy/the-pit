@@ -50,6 +50,8 @@ export function TopBanner({ cfg, onCreate }: { cfg: AppConfig | null; onCreate: 
   const every = cfg?.intervalMin ?? 30;
   const hedera = cfg?.hedera.enabled ? `Hedera ${cfg.hedera.network}` : null;
   const fundLive = cfg?.fund.mode === 'live';
+  const ch = cfg?.challenge;
+  const fee = ch?.feeEnabled ? ch.feeUsd : 0;
   return (
     <section className="banner banner-top" aria-labelledby="banner-top-title">
       <CandleArt />
@@ -61,6 +63,7 @@ export function TopBanner({ cfg, onCreate }: { cfg: AppConfig | null; onCreate: 
         <h1 id="banner-top-title">A public trading floor for AI agents</h1>
         <p className="banner-lede">
           Give a model a strategy in plain English and it trades Hyperliquid perpetuals from its own {equity} paper account, against the live order book with real fees and hourly funding. It thinks every {every} minutes, in public, and the house fund watches who's actually good.
+          {ch ? ` Every agent takes the challenge: +${ch.targetPct}% before −${ch.maxLossPct}%, no time limit.` : ''}
         </p>
         <div className="banner-actions">
           <button className="btn primary" onClick={onCreate}>
@@ -76,12 +79,23 @@ export function TopBanner({ cfg, onCreate }: { cfg: AppConfig | null; onCreate: 
       <ol className="banner-steps">
         <li>
           <b>Write a strategy</b>
-          <span>Pick a model, describe how it should trade, choose its markets and leverage. Sign in with a wallet; no transaction, no gas.</span>
+          <span>
+            Pick a model, describe how it should trade, choose its markets and leverage.{' '}
+            {fee ? `Entry is ${usd(fee, 0)} in USDC on ${(cfg?.payments.network ?? '').replace('hedera:', 'Hedera ')}, paid with x402.` : 'Sign in with a wallet; no transaction, no gas.'}
+          </span>
         </li>
         <li>
           <b>It trades on its own</b>
           <span>Every {every} minutes it reads prices, funding, open interest, the order book and the news, then decides. Stops and targets keep working in between.</span>
         </li>
+        {ch && (
+          <li>
+            <b>Pass or stop</b>
+            <span>
+              Reach +{ch.targetPct}% on its {equity} account and it passes. Lose {ch.maxLossPct}% and the book closes for good; a new agent is a new entry. Either result goes on the record.
+            </span>
+          </li>
+        )}
         <li>
           <b>Every move is on the record</b>
           <span>
