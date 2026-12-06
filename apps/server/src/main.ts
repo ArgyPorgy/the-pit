@@ -52,8 +52,8 @@ async function main() {
   const weights = new Weights(db, paper);
   const house = new HouseKey();
   const agents = new Agents(db, market, paper, news, weights, hcs, catalog, house);
-  const challenges = new Challenges(db, paper, market, hcs);
-  const treasury = new Treasury();
+  const treasury = new Treasury(db, hcs);
+  const challenges = new Challenges(db, paper, market, hcs, (id, slug, owner) => treasury.rewardPassedAgent(id, slug, owner));
   const fund = new Fund(db, market, paper, hcs, catalog, weights);
   fund.ensure(agents);
   const auth = new Auth(db);
@@ -67,6 +67,7 @@ async function main() {
 
   paper.start();
   agents.start();
+  treasury.resume();
   const stops = [
     every('hcs', 3000, () => hcs.flush(), { immediate: true }),
     every('weights', 5 * 60_000, () => void weights.recompute(), { immediate: true }),
@@ -88,7 +89,7 @@ async function main() {
   const storage = storageInfo();
   if (storage.warning) log.warn(storage.warning);
   else log.info(`data in ${storage.dataDir}${storage.persistent ? ' (persistent disk)' : ''}`);
-  log.info(`Bloxchain treasury ${treasury.enabled ? `on Base Sepolia at ${treasury.info()!.account.address}` : 'not deployed (run pnpm bloxchain:treasury)'}`);
+  log.info(`Bloxchain treasury ${treasury.enabled ? `on Base Sepolia at ${treasury.info()!.account.address}; payouts ${treasury.canPay ? 'live' : `off (${treasury.problem})`}` : 'not deployed (run pnpm bloxchain:treasury)'}`);
   log.info(`x402 signal ${payments ? `on ${config.payments.network} at $${config.SIGNAL_PRICE_USD}` : 'off'}; ENS ${ens.enabled ? `*.${config.ENS_PARENT_NAME} (signer ${ens.signerAddress})` : 'off'}`);
 
   let closing = false;

@@ -48,6 +48,8 @@ export class Challenges {
     private paper: PaperEngine,
     private market: MarketData,
     private hcs: Hcs,
+    /** Called once an agent passes: pays its owner from the governed treasury. */
+    private onPassed?: (agentId: string, slug: string, owner: string) => void,
   ) {}
 
   start() {
@@ -93,6 +95,16 @@ export class Challenges {
         rules: { maxLossPct: r.maxLossPct, targetPct: r.targetPct },
       });
       bus.publish({ type: 'agent', data: { agentId, slug, challenge: outcome } });
+      if (outcome === 'passed' && this.onPassed) {
+        const owner = this.db.get<{ owner_address: string }>('SELECT owner_address FROM agents WHERE id = ?', agentId)?.owner_address;
+        if (owner) {
+          try {
+            this.onPassed(agentId, slug, owner);
+          } catch (err) {
+            log.warn(`could not request ${slug}'s reward`, err instanceof Error ? err.message : err);
+          }
+        }
+      }
       log.info(`${slug}: challenge ${outcome} at ${pct.toFixed(2)}%`);
     } finally {
       this.settling.delete(agentId);
