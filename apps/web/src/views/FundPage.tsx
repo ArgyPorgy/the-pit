@@ -21,7 +21,8 @@ interface FundStatus {
   limits: { venue: string; network: string; maxOrderUsd: number; maxGrossUsd: number; dailyLossLimitUsd: number; maxLeverage: number };
   account: Account | null;
   accountError: string | null;
-  economics: { inferenceUsd: number; runs: number; signalIncomeUsd: number };
+  economics: { inferenceUsd: number; runs: number; signalIncomeUsd: number; dataUsd: number };
+  paidData: { enabled: boolean; blocker: string | null; seller: string | null; payer: string | null; spentUsd: number; purchases: number; spentTodayUsd: number; dailyCapUsd: number; last: { at: number; tx: string | null; url: string | null } | null } | null;
   intervalMin: number;
   dailyBudgetUsd: number;
   spentTodayUsd: number;
@@ -249,6 +250,28 @@ export function FundPage({ slug }: { slug: string }) {
               </dd>
               <dt>Signal sales (x402)</dt>
               <dd>{usd(status.economics.signalIncomeUsd, 2)}</dd>
+              {status.paidData && (
+                <>
+                  <dt>Data bought (x402)</dt>
+                  <dd>
+                    {status.paidData.enabled ? (
+                      <>
+                        {usd(status.paidData.spentUsd, 3)} over {status.paidData.purchases} {status.paidData.purchases === 1 ? 'purchase' : 'purchases'} from {status.paidData.seller ? new URL(status.paidData.seller).host : 'another agent'}, paid by Hedera {status.paidData.payer}
+                        {status.paidData.last?.url && (
+                          <>
+                            {' · '}
+                            <a href={status.paidData.last.url} target="_blank" rel="noopener">
+                              last on HashScan
+                            </a>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <span className="faint">off: {status.paidData.blocker}</span>
+                    )}
+                  </dd>
+                </>
+              )}
             </dl>
           </Card>
           <Card title="Agent weights" sub="Who the fund listens to" flush>
