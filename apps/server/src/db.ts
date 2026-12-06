@@ -316,6 +316,26 @@ const MIGRATIONS = [
   ALTER TABLE agents ADD COLUMN challenge_equity REAL;
   ALTER TABLE agents ADD COLUMN entry_payment TEXT;
   `,
+  // Governed payouts from Pit Boss's Bloxchain treasury: every request the agent signs, and what
+  // the account did with it (completed on-chain, or refused by its policy).
+  `
+  CREATE TABLE treasury_payouts (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,                 -- challenge_reward | manual
+    agent_id TEXT,                      -- the agent rewarded, if any
+    recipient TEXT NOT NULL,
+    token TEXT NOT NULL,                -- token address
+    symbol TEXT NOT NULL,
+    amount TEXT NOT NULL,               -- whole tokens, as text
+    status TEXT NOT NULL,               -- pending | completed | refused | error
+    reason TEXT,
+    tx TEXT,
+    requested_by TEXT,
+    created_at INTEGER NOT NULL,
+    settled_at INTEGER
+  );
+  CREATE UNIQUE INDEX treasury_reward_once ON treasury_payouts(agent_id) WHERE kind = 'challenge_reward';
+  `,
 ];
 
 export function openDb(dataDir: string): Db {
