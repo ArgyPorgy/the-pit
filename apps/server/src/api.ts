@@ -244,7 +244,7 @@ export async function buildApi(s: Services) {
     const v = viewer(req);
     const account = a.kind === 'fund' ? await s.fund.account().catch(() => null) : s.paper.account(a.id);
     const w = s.db.get<{ weight: number; score: number; inputs: string }>('SELECT weight, score, inputs FROM weights WHERE agent_id = ?', a.id);
-    return { agent: s.agents.view(a, v), account, weight: w ? { weight: w.weight, score: w.score, inputs: JSON.parse(w.inputs) } : null };
+    return { agent: s.agents.view(a, v), account, weight: w ? { weight: w.weight, score: w.score, inputs: JSON.parse(w.inputs) } : null, reward: s.treasury.rewardFor(a.id) };
   });
 
   app.patch<{ Params: { slug: string } }>('/v1/agents/:slug', async (req) => {
@@ -324,6 +324,18 @@ export async function buildApi(s: Services) {
 
   // Pit Boss's governed treasury on Base Sepolia (Bloxchain): deployment record and live balances.
   app.get('/v1/treasury', async () => ({ treasury: s.treasury.info() }));
+
+  // The fund's owner asks Pit Boss to move treasury funds. Any token can be asked for: the Bloxchain
+  // account decides, and refuses on-chain whatever its policy doesn't allow.
+  const TransferBody = z.object({ to: z.string().regex(/^0x[0-9a-fA-F]{40}$/), token: z.enum(['pusd', 'prisk']), amount: z.number().positive().max(1_000_000) });
+  app.post('/v1/treasury/transfer', async (req) => {
+    const who = s.auth.require(req);
+    if (!config.FUND_OWNER_ADDRESS || config.FUND_OWNER_ADDRESS.toLowerCase() !== who) throw new HttpError(403, 'not_fund_owner', "Only the fund's owner can direct the treasury.");
+    if (!s.treasury.canPay) throw new HttpError(503, 'treasury_offline', s.treasury.problem ?? 'The treasury is not set up on this server.');
+    const body = parse(TransferBody, req.body);
+    const payout = await s.treasury.requestTransfer(who, body.to, body.token, body.amount);
+    return { payout: s.treasury.payouts(50).find((p) => p.id === payout.id) ?? null };
+  });
 
   app.get('/v1/fund', async (req) => {
     const a = s.agents.row(s.fund.slug);
