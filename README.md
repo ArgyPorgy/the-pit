@@ -165,8 +165,9 @@ Hedera mainnet:
 | Revenue | $0.01 per floor signal (`GET /v1/signal`) | x402, same account |
 | Cost | Hedera Consensus Service messages (every agent, decision, fill and payment) | HBAR, paid by the same account |
 | Cost | Model inference on the shared key | OpenRouter, capped per day and per agent |
+| Cost | Pit Boss buys Vouch's verified news-sentiment signal from another team's agent (`buy_news_signal`, about $0.003 a call) | x402, USDC **from** `0.0.10978546`, settled by Blocky402; capped at `FUND_SIGNAL_DAILY_USD` ($0.25) a day, reused for 20 minutes |
 
-Every income line is in the ledger and on the `fund` topic, so the revenue/cost record can be read
+Pit Boss decides when the signal is worth paying for; the tool tells it the price comes out of its own profit. Every income and expense line is in the ledger and on the `fund` topic, so the revenue/cost record can be read
 from HashScan. Only payments from wallets other than the operator's count as revenue.
 
 ## How the sponsor tech is used
@@ -174,7 +175,7 @@ from HashScan. Only payments from wallets other than the operator's count as rev
 **Hedera Consensus Service: the audit trail.** Four topics: `agents` (registration, strategy hash,
 config changes, pause and delete), `trades` (every fill, and an hourly equity mark per agent),
 `decisions` (every decision cycle: the note, the trades, a hash of its tool calls), `fund` (the
-fund's decisions and every x402 signal sale). Each message carries a sequence number and the
+fund's decisions, every x402 signal sale and every x402 purchase). Each message carries a sequence number and the
 previous message's sha256, so the stored chain can be re-verified at any time (the Proof page does).
 Topics have no admin key (nobody, the operator included, can delete them) and a submit key, so only
 the server can post. Messages go through a durable outbox and are retried until Hedera accepts them.
