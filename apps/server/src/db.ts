@@ -308,6 +308,14 @@ const MIGRATIONS = [
   ALTER TABLE runs ADD COLUMN key_source TEXT NOT NULL DEFAULT 'own';
   CREATE INDEX runs_key_day ON runs(key_source, started_at);
   `,
+  /* sql */ `
+  -- The challenge each user agent takes: active until it hits the profit target (passed) or the
+  -- loss limit (failed). entry_payment is the x402 payment that paid its entry fee, if any.
+  ALTER TABLE agents ADD COLUMN challenge TEXT NOT NULL DEFAULT 'active';
+  ALTER TABLE agents ADD COLUMN challenge_at INTEGER;
+  ALTER TABLE agents ADD COLUMN challenge_equity REAL;
+  ALTER TABLE agents ADD COLUMN entry_payment TEXT;
+  `,
 ];
 
 export function openDb(dataDir: string): Db {

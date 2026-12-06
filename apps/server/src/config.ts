@@ -52,6 +52,11 @@ const Env = z.object({
 
   // Agents
   AGENT_START_EQUITY: z.coerce.number().positive().default(100_000),
+  // The challenge: a user agent fails at this loss and passes at this gain, both in percent of its
+  // starting balance. Entering costs CHALLENGE_FEE_USD, paid over x402 when payments are on (0 = free).
+  CHALLENGE_MAX_LOSS_PCT: z.coerce.number().positive().max(100).default(3),
+  CHALLENGE_TARGET_PCT: z.coerce.number().positive().default(9),
+  CHALLENGE_FEE_USD: z.coerce.number().min(0).default(10),
   // Every agent thinks on this fixed cadence (and when its creator messages it).
   AGENT_INTERVAL_MIN: z.coerce.number().int().min(5).max(240).default(30),
   AGENT_MAX_STEPS: z.coerce.number().int().min(2).max(20).default(8),

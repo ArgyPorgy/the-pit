@@ -28,6 +28,10 @@ export interface AgentRow {
   interval_min: number;
   status: 'running' | 'paused' | 'error' | 'deleted';
   status_note: string | null;
+  challenge: 'active' | 'passed' | 'failed';
+  challenge_at: number | null;
+  challenge_equity: number | null;
+  entry_payment: string | null;
   fail_count: number;
   next_reason: string | null;
   last_run_at: number | null;
