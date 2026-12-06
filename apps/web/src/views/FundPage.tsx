@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, useResource } from '../lib/api';
+import { TreasuryCard } from '../components/TreasuryCard';
 import { num, short, signedPct, usd } from '../lib/format';
 import { linkTo } from '../lib/router';
 import type { Account, AgentView, BoardRow, Fill, OrderView } from '../lib/types';
@@ -206,6 +207,7 @@ export function FundPage({ slug }: { slug: string }) {
               </div>
             </Card>
           )}
+          <TreasuryCard fundName={agent.name} />
           <Card title="Mandate">
             <div className="strategy">{agent.strategy}</div>
           </Card>

@@ -494,3 +494,15 @@ select.input { appearance: none; padding-right: 30px; background-image: url("dat
 .entry-fee { display: flex; flex-direction: column; gap: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 12px; background: var(--surface-2); }
 .entry-fee-head { display: flex; flex-direction: column; gap: 4px; }
 .entry-fee-head span { color: var(--text-2); font-size: 13px; }
+
+/* Governed treasury (Bloxchain) */
+.treasury-addr { display: flex; flex-direction: column; gap: 4px; font-size: 12px; min-width: 0; }
+.treasury-addr .mono { font-size: 12.5px; color: var(--text); }
+.treasury-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.treasury-stats > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); min-width: 0; }
+.treasury-stats span { font-size: 11px; }
+.treasury-stats b { font-size: 15px; font-weight: 600; }
+.treasury-policy { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--text-2); }
+.treasury-policy li { display: grid; grid-template-columns: 14px 1fr; gap: 8px; align-items: start; }
+.treasury-policy li > svg { margin-top: 3px; color: var(--text-3); }
+.treasury-proof { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
