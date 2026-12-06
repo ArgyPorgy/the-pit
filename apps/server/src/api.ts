@@ -129,7 +129,7 @@ export async function buildApi(s: Services) {
     hedera: s.hcs.stats(),
     ens: s.ens.info(),
     payments: { enabled: !!s.payments, network: config.payments.network, priceUsd: config.SIGNAL_PRICE_USD, asset: config.payments.asset, decimals: config.payments.decimals, assetUsdPrice: config.payments.assetUsdPrice, payTo: config.payments.payTo, facilitator: config.payments.enabled ? config.payments.facilitatorUrl : null },
-    challenge: { ...challengeRules(), feeEnabled: !!s.payments && config.CHALLENGE_FEE_USD > 0 },
+    challenge: { ...challengeRules(), feeEnabled: !!s.payments && config.CHALLENGE_FEE_USD > 0, rewardPusd: s.treasury.enabled ? config.CHALLENGE_REWARD_PUSD : 0, rewardLive: s.treasury.canPay },
     killSwitch: !!config.KILL_SWITCH,
   }));
 

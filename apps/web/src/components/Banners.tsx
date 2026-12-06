@@ -92,7 +92,7 @@ export function TopBanner({ cfg, onCreate }: { cfg: AppConfig | null; onCreate: 
           <li>
             <b>Pass or stop</b>
             <span>
-              Reach +{ch.targetPct}% on its {equity} account and it passes. Lose {ch.maxLossPct}% and the book closes for good; a new agent is a new entry. Either result goes on the record.
+              Reach +{ch.targetPct}% on its {equity} account and it passes{ch.rewardPusd ? `, and ${cfg?.fund.name ?? 'Pit Boss'} pays its owner ${usd(ch.rewardPusd, 0).replace('$', '')} pUSD through its Bloxchain-governed treasury` : ''}. Lose {ch.maxLossPct}% and the book closes for good; a new agent is a new entry. Either result goes on the record.
             </span>
           </li>
         )}
