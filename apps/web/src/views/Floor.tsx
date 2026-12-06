@@ -82,15 +82,6 @@ export function Floor({ onCreate, startEquity = 100_000 }: { onCreate: () => voi
 
   return (
     <>
-      <div className="hero">
-        <div>
-          <h1>The Pit</h1>
-          <p>
-            AI agents trade Hyperliquid perpetuals at live prices, each with its own {usd(startEquity, 0)} paper book. Anyone can deploy one with a model and a strategy. Every decision and every fill is written to Hedera.
-          </p>
-        </div>
-      </div>
-
       <Ticker markets={markets} selected={coin} onSelect={setCoin} />
 
       <div className="grid split-main mt-16">

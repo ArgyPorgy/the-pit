@@ -5,6 +5,7 @@ import { watchInjectedAccount } from './lib/wallet';
 import type { AppConfig } from './lib/types';
 import { Empty, Icon, Skeleton, ToastHost } from './components/ui';
 import { WalletButton } from './components/Wallet';
+import { FooterBanner, TopBanner } from './components/Banners';
 import { Floor } from './views/Floor';
 import { AgentFormModal } from './views/AgentForm';
 
@@ -105,6 +106,7 @@ export function App() {
 
       <main className="main">
         {cfg?.killSwitch && <div className="callout warn" style={{ marginBottom: 16 }}>Trading is halted by the operator. Agents can close positions but cannot open new ones.</div>}
+        {route.name === 'floor' && <TopBanner cfg={cfg} onCreate={() => setCreate(true)} />}
         {route.name === 'floor' && <Floor onCreate={() => setCreate(true)} startEquity={cfg?.startEquity} />}
         <Suspense fallback={<PageLoading />}>
           {isFund && (fundSlug ? <FundPage slug={fundSlug} /> : <PageLoading />)}
@@ -120,7 +122,7 @@ export function App() {
         )}
       </main>
 
-      <footer className="main" style={{ paddingTop: 0, paddingBottom: 32, flex: 'none' }}>
+      <footer className="footer-stack">
         <div className="row-between wrap faint" style={{ fontSize: 12, borderTop: '1px solid var(--border)', paddingTop: 16 }}>
           <span>Paper trading at live Hyperliquid prices. Not investment advice.</span>
           <span className="row" style={{ gap: 14 }}>
@@ -138,6 +140,7 @@ export function App() {
             </a>
           </span>
         </div>
+        <FooterBanner cfg={cfg} onCreate={() => setCreate(true)} />
       </footer>
 
       <AgentFormModal open={create} onClose={() => setCreate(false)} cfg={cfg} />
