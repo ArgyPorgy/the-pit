@@ -19,6 +19,7 @@ import type { EnsGateway } from './ens';
 import type { Payments } from './payments';
 import type { News } from './news';
 import { config, storageInfo } from './config';
+import { challengeRules } from './challenge';
 import { HttpError, RateLimiter, badRequest, bus, logger, newId, notFound, now, type BusEvent } from './util';
 import { sig } from './indicators';
 
@@ -123,6 +124,7 @@ export async function buildApi(s: Services) {
     hedera: s.hcs.stats(),
     ens: s.ens.info(),
     payments: { enabled: !!s.payments, network: config.payments.network, priceUsd: config.SIGNAL_PRICE_USD, asset: config.payments.asset, facilitator: config.payments.enabled ? config.payments.facilitatorUrl : null },
+    challenge: { ...challengeRules(), feeEnabled: !!s.payments && config.CHALLENGE_FEE_USD > 0 },
     killSwitch: !!config.KILL_SWITCH,
   }));
 
