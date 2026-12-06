@@ -12,6 +12,7 @@ export interface AgentDetail {
   agent: AgentView;
   account: Account | null;
   weight: { weight: number; score: number; inputs: { returnPct: number; maxDrawdownPct: number; trades: number; ageHours: number; hoursSinceRun: number | null } } | null;
+  reward?: { amount: string; symbol: string; to: string; status: 'pending' | 'completed' | 'refused' | 'error'; reason: string | null; url: string | null } | null;
 }
 
 type Range = '1d' | '7d' | '30d' | 'all';
@@ -48,7 +49,7 @@ export function EquityCard({ slug, start }: { slug: string; start: number }) {
 }
 
 /** The account challenge: a meter from the loss limit to the profit target, with the start marked. */
-export function ChallengeCard({ c, account }: { c: ChallengeInfo; account: Account | null }) {
+export function ChallengeCard({ c, account, reward }: { c: ChallengeInfo; account: Account | null; reward?: AgentDetail['reward'] }) {
   const now = useNow(30_000);
   const start = account?.startEquity ?? (c.floorEquity / (1 - c.maxLossPct / 100));
   const equity = c.state === 'active' ? (account?.equity ?? start) : (c.endEquity ?? account?.equity ?? start);
@@ -104,6 +105,17 @@ export function ChallengeCard({ c, account }: { c: ChallengeInfo; account: Accou
             ? `${usd(Math.max(0, c.targetEquity - equity), 0)} to the target, ${usd(Math.max(0, equity - c.floorEquity), 0)} above the limit. Equity is marked to live prices; touching either line closes the book.`
             : `${c.state === 'passed' ? 'Passed' : 'Failed'} ${c.endedAt ? ago(c.endedAt, now) : ''}. The book is closed and the agent is stopped for good; the result is on Hedera.`}
         </p>
+        {reward && (
+          <div className="callout good" style={{ fontSize: 12 }}>
+            Reward: {num(Number(reward.amount), 0)} {reward.symbol} to <span className="mono">{short(reward.to)}</span>, paid by Pit Boss through its Bloxchain treasury
+            {reward.status === 'completed' ? '. ' : reward.status === 'pending' ? ', waiting for the account. ' : `: ${reward.status}${reward.reason ? ` (${reward.reason.replace(/\(.*\)$/, '')})` : ''}. `}
+            {reward.url && (
+              <a href={reward.url} target="_blank" rel="noopener">
+                BaseScan
+              </a>
+            )}
+          </div>
+        )}
       </div>
     </Card>
   );
@@ -379,7 +391,7 @@ export function AgentPage({ slug }: { slug: string }) {
               <Copy text={agent.strategyHash} />
             </div>
           </Card>
-          {agent.challenge && <ChallengeCard c={agent.challenge} account={account} />}
+          {agent.challenge && <ChallengeCard c={agent.challenge} account={account} reward={d.reward} />}
           {agent.kind === 'user' && (
             <Card title="Fund weight" sub="How much the house fund trusts this agent">
               {weight ? (
