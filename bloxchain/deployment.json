@@ -1,0 +1,94 @@
+{
+  "network": "base-sepolia",
+  "chainId": 84532,
+  "explorer": "https://sepolia.basescan.org",
+  "steps": {
+    "mint": {
+      "tx": "0xf7c877e364fd00655504115043068a29c92aa6e2db2faafd4a31bacc9d0047f5",
+      "account": "0x9C67C9C869F51066db15b90772c32D835bEEC0fE",
+      "at": "2026-12-06T10:37:12.434Z"
+    },
+    "deposit": {
+      "tx": "0x744174c0307a29c483b2517c9c6fc00454fafa0d88f32578ca0763172d902bc1",
+      "pusd": "250000",
+      "prisk": "1000",
+      "priskTx": "0xd95187ac75083a2a166b497e4100838f329f8019eb06e02266c781e5dcd0a8c2",
+      "at": "2026-12-06T10:37:15.494Z"
+    },
+    "whitelist": {
+      "tx": "0xe6c16d5d3e8f3d9e5da2c20db908ffc1a63407db0fb80d7f2c9522749cf9d2a8",
+      "token": "0x30b51a519aea4c222c810c84d340c4ae707fa48a",
+      "selector": "0xa9059cbb",
+      "at": "2026-12-06T10:37:18.195Z"
+    },
+    "agentRole": {
+      "tx": "0x04847d5236539f5c5b967b594a972be41d1e9ae95e04a11136f5ac1967bbc961",
+      "role": "PIT_BOSS_AGENT",
+      "wallet": "0x61113f04A6556AbB4A84e75aAa115D6dE6Dc3bF8",
+      "grants": [
+        "SIGN_META_REQUEST_AND_APPROVE on requestAndApproveExecution",
+        "SIGN_META_REQUEST_AND_APPROVE on transfer(address,uint256)",
+        "broadcaster: EXECUTE_META_REQUEST_AND_APPROVE on transfer(address,uint256)"
+      ],
+      "at": "2026-12-06T10:37:20.895Z"
+    },
+    "allowed": {
+      "tx": "0x9618c6c4087937622791ad6fd9b7312fc57cbda467602bc0be8fd9640c045f32",
+      "outer": "success",
+      "inner": "COMPLETED",
+      "reason": null,
+      "signer": "0x61113f04A6556AbB4A84e75aAa115D6dE6Dc3bF8",
+      "token": "0x30b51a519aea4c222c810c84d340c4ae707fa48a",
+      "amount": "25000 pUSD",
+      "to": "0xFA8864f4CC3DE8e659EF16ee3FcA726408cb186a",
+      "why": "PIT_BOSS_AGENT may sign transfers, and pUSD is whitelisted",
+      "at": "2026-12-06T10:37:23.303Z"
+    },
+    "refusedToken": {
+      "tx": "0x8cb86fdd50511f9cfdeb43d7f43a55e48d0179b6db19da606663397fce6cc5cf",
+      "outer": "reverted",
+      "inner": "reverted",
+      "reason": "TargetNotWhitelisted(0x3ba3c9425c339d732fd3343d520894c0ffb825d5, 0xa9059cbb)",
+      "signer": "0x61113f04A6556AbB4A84e75aAa115D6dE6Dc3bF8",
+      "token": "0x3ba3c9425c339d732fd3343d520894c0ffb825d5",
+      "amount": "100 pRISK",
+      "to": "0xFA8864f4CC3DE8e659EF16ee3FcA726408cb186a",
+      "why": "pRISK is not on the whitelist",
+      "at": "2026-12-06T10:37:26.052Z"
+    },
+    "refusedSigner": {
+      "tx": "0x8b8dbe9fde5dd16f29996acc7ac1a3c4283a9c2cf7983480b6de7ae5ff295579",
+      "outer": "reverted",
+      "inner": "reverted",
+      "reason": "SignerNotAuthorized(0xd3effc99a5852396d2e53cf6665a7cffdb684d5d)",
+      "signer": "0xD3EFFc99A5852396d2e53CF6665A7CFfdb684d5D",
+      "token": "0x30b51a519aea4c222c810c84d340c4ae707fa48a",
+      "amount": "100 pUSD",
+      "to": "0xFA8864f4CC3DE8e659EF16ee3FcA726408cb186a",
+      "why": "the signer holds no role on the account",
+      "at": "2026-12-06T10:37:28.740Z"
+    }
+  },
+  "factory": "0xd0B7fb73518a6F02A06213c909EcB9F410C48Da8",
+  "implementation": "0xcD82b509a099B69e612eBC8c20bBe9f900b17402",
+  "owner": "0x79B9b51F471Ee9bD205B48550e9B24d2907E151e",
+  "broadcaster": "0xE00E159a637B69bD54F4775846C765d7362659E4",
+  "recovery": "0x5F746Ca66f7Ad7F5373E71bF82946371848FC770",
+  "agent": "0x61113f04A6556AbB4A84e75aAa115D6dE6Dc3bF8",
+  "desk": "0xFA8864f4CC3DE8e659EF16ee3FcA726408cb186a",
+  "tokens": {
+    "pusd": {
+      "address": "0x30b51a519aea4c222c810c84d340c4ae707fa48a",
+      "tx": "0xddd241c4821e0e4a6eaa6a38d3822e7c590421020963c8b3c4a8870a403340b6"
+    },
+    "prisk": {
+      "address": "0x3ba3c9425c339d732fd3343d520894c0ffb825d5",
+      "tx": "0xb72b530194c5474e2b5d52a16425ee65aa24789c895fac0f3393df5d3783a11a"
+    }
+  },
+  "account": "0x9C67C9C869F51066db15b90772c32D835bEEC0fE",
+  "agentRole": {
+    "name": "PIT_BOSS_AGENT",
+    "hash": "0xd920c3952ac87cae5f1094ac2e94652d2638f20527d828a07fbf8fe24685e984"
+  }
+}
