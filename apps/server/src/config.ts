@@ -120,6 +120,11 @@ const Env = z.object({
   PAYMENT_ASSET_USD_PRICE: z.coerce.number().positive().optional(),
   PAY_TO: z.string().optional(),
   SIGNAL_PRICE_USD: z.coerce.number().positive().max(100).default(0.01),
+  // Pit Boss buys one input over x402 from another team's agent, paid from the Hedera account above.
+  FUND_SIGNAL_URL: z.union([z.string().url(), z.literal('')]).default('https://usevouch.fly.dev/v1/signal'),
+  FUND_SIGNAL_MAX_USD: z.coerce.number().positive().max(1).default(0.01),
+  FUND_SIGNAL_DAILY_USD: z.coerce.number().nonnegative().max(20).default(0.25),
+  FUND_SIGNAL_CACHE_MIN: z.coerce.number().int().min(1).max(1440).default(20),
 
   // ENS: offchain subnames <agent>.<ENS_PARENT_NAME> served through a CCIP-Read gateway.
   ENS_PARENT_NAME: z
