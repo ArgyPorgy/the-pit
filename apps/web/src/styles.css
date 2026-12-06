@@ -406,3 +406,78 @@ select.input { appearance: none; padding-right: 30px; background-image: url("dat
   .page-head { flex-direction: column; align-items: flex-start !important; }
   .stat-value { font-size: 19px; }
 }
+
+/* ---------------------------------------------------------------- banners */
+.banner {
+  position: relative; overflow: hidden; isolation: isolate;
+  border: 1px solid var(--border); border-radius: 14px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(51, 140, 237, 0.09), transparent 55%),
+    linear-gradient(180deg, var(--surface-2), var(--surface));
+}
+.banner::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 28px 28px; opacity: 0.35;
+  mask-image: linear-gradient(90deg, transparent, #000 70%);
+}
+.banner-art { position: absolute; top: 0; right: 0; height: 100%; width: min(56%, 640px); z-index: -1; pointer-events: none; }
+.banner-body { position: relative; max-width: 720px; }
+.banner-eyebrow {
+  display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 12px; font-weight: 500;
+  letter-spacing: 0.01em;
+}
+.banner h1, .banner h2 { margin: 10px 0 0; font-weight: 650; letter-spacing: -0.025em; line-height: 1.1; color: var(--text); }
+.banner h1 { font-size: 30px; }
+.banner h2 { font-size: 22px; }
+.banner-lede { margin: 10px 0 0; color: var(--text-2); font-size: 14px; line-height: 1.55; max-width: 660px; }
+.banner-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.banner-actions .btn { height: 34px; padding: 0 14px; }
+
+.banner-top { padding: 28px 28px 0; margin-bottom: 16px; }
+.banner-steps {
+  list-style: none; margin: 26px -28px 0; padding: 0; counter-reset: step;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--border); background: rgba(11, 12, 14, 0.45);
+}
+.banner-steps li { counter-increment: step; padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.banner-steps li + li { border-left: 1px solid var(--border); }
+.banner-steps b { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.banner-steps b::before {
+  content: counter(step); width: 20px; height: 20px; border-radius: 50%; flex: none;
+  display: inline-grid; place-items: center; font-size: 11px; font-weight: 600;
+  background: var(--surface-3); border: 1px solid var(--border-strong); color: var(--text-2);
+}
+.banner-steps span { color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
+
+.footer-stack { max-width: 1440px; width: 100%; margin: 0 auto; padding: 0 24px 32px; }
+.banner-foot { padding: 26px 28px; margin-top: 20px; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); gap: 28px; align-items: center; }
+.banner-topics { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.banner-topics a.pill:hover { text-decoration: none; border-color: var(--border-strong); color: var(--text); }
+.banner-side { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+.banner-side > .btn { height: 36px; }
+.banner-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 14px 16px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: rgba(11, 12, 14, 0.5);
+}
+.banner-card b { font-weight: 600; }
+.banner-card span { color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
+.banner-card code { align-self: flex-start; padding: 3px 8px; border-radius: var(--radius-sm); background: var(--surface-3); border: 1px solid var(--border); color: var(--text); }
+
+@media (max-width: 1180px) {
+  .banner-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .banner-steps li:nth-child(3) { border-left: 0; }
+  .banner-steps li:nth-child(n + 3) { border-top: 1px solid var(--border); }
+  .banner-foot { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .banner-top { padding: 20px 18px 0; }
+  .banner h1 { font-size: 24px; }
+  .banner h2 { font-size: 19px; }
+  .banner-lede { font-size: 13px; }
+  .banner-art { width: 100%; opacity: 0.45; }
+  .banner-steps { grid-template-columns: minmax(0, 1fr); margin: 20px -18px 0; }
+  .banner-steps li + li { border-left: 0; border-top: 1px solid var(--border); }
+  .banner-foot { padding: 20px 18px; }
+  .footer-stack { padding: 0 14px 24px; }
+}
