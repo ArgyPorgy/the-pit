@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { label } from '../lib/format';
 
 // ---------------------------------------------------------------------------------------------
@@ -216,7 +217,9 @@ export function Modal({ open, onClose, title, sub, children, foot, width = 640 }
     };
   }, [open, onClose]);
   if (!open) return null;
-  return (
+  // Portalled to <body>: a dialog opened from the sticky, blurred top bar would otherwise be
+  // clipped to the bar, because backdrop-filter makes it the containing block of fixed children.
+  return createPortal(
     <div className="modal-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal" role="dialog" aria-modal="true" style={{ maxWidth: width }}>
         <div className="modal-head">
@@ -231,7 +234,8 @@ export function Modal({ open, onClose, title, sub, children, foot, width = 640 }
         <div className="modal-body">{children}</div>
         {foot && <div className="modal-foot">{foot}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -255,7 +259,7 @@ export function Drawer({ open, onClose, title, children }: { open: boolean; onCl
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
   if (!open) return null;
-  return (
+  return createPortal(
     <>
       <div className="drawer-scrim" onClick={onClose} />
       <aside className="drawer" role="dialog" aria-modal="true">
@@ -267,7 +271,8 @@ export function Drawer({ open, onClose, title, children }: { open: boolean; onCl
         </div>
         <div className="drawer-body">{children}</div>
       </aside>
-    </>
+    </>,
+    document.body,
   );
 }
 
